@@ -1,7 +1,7 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
-use super::{ui_renderer::UiDraw, GpuContext};
+use super::GpuContext;
 use glam::UVec2;
 use std::sync::Arc;
 
@@ -33,6 +33,7 @@ impl Draw {
 }
 
 pub(crate) struct TextureDraw {
+    pub image: fyrox_ui::texture::TextureResource,
     pub _pipeline: fyrox_resource::Resource<crate::engine::shared_systems::resources::graphics::RenderPipelineResource>,
     pub draw: Draw,
     pub view: wgpu::TextureView,
@@ -42,7 +43,6 @@ pub(crate) struct WorldPlan {
     pub scene: Draw,
     pub textures: Vec<Arc<TextureDraw>>,
     pub upscale: bool,
-    pub ui: Vec<UiDraw>,
 }
 
 pub(crate) fn texture_view(gpu: &GpuContext, size: UVec2, label: &str) -> wgpu::TextureView {

@@ -16,7 +16,7 @@ use rand::RngExt;
 
 use crate::{
     engine::{
-        world::messenger::Messenger, world::physics::{area::{Area, AreaMessage}, colliders_container::PhysicalElement, physics_system_data::ShapeType}, shared_systems::render::VisualElement, world::ui::UIElementType, world::static_object::{SphericalVolumeArea, VisualWave, VolumeArea}
+        world::messenger::Messenger, world::physics::{area::{Area, AreaMessage}, colliders_container::PhysicalElement, physics_system_data::ShapeType}, shared_systems::render::VisualElement, world::static_object::{SphericalVolumeArea, VisualWave, VolumeArea}
     },
     engine::transform::Transform
 };
@@ -137,6 +137,20 @@ pub struct Flag
 
 impl Flag
 {
+    fn publish_mark(&self, player: ActorID, messenger: &mut Messenger) {
+        messenger.send_direct_message(
+            player,
+            Message {
+                from: self.id.unwrap(),
+                remote_sender: false,
+                message: MessageType::SpecificActorMessage(SpecificActorMessage::FlagMarkVisible(
+                    self.owned_by_team,
+                    self.flag_ui_tick_switch,
+                )),
+            },
+        );
+    }
+
     pub fn new(
         resources: &mut ResourceLoader,
         flag_owned_by_team: Team, transform_of_the_base: Transform) -> Self
@@ -229,7 +243,7 @@ impl Flag
             visual_areas,
             my_color,
             opponent_color,
-            flag_ui_tick_switch: true,
+            flag_ui_tick_switch: false,
             flag_ui_tick_timer: 0.0,
             waves,
             radius_mult: 1.0,
@@ -437,7 +451,7 @@ impl Actor for Flag
         {
         let delta = world.time.delta();
         let messenger = &mut *world.messenger;
-        let ui_system = &mut *world.ui;
+        let was_visible = self.flag_ui_tick_switch;
 
 
         match self.status
@@ -472,21 +486,8 @@ impl Actor for Flag
             }
         }
 
-        match self.owned_by_team
-        {
-            Team::Red =>
-            {
-                let ui_flag = ui_system.get_mut_ui_element(&UIElementType::RedFlagMark);
-
-                *ui_flag.get_ui_data_mut().get_is_visible_mut() = self.flag_ui_tick_switch;
-            }
-
-            Team::Blue =>
-            {
-                let ui_flag = ui_system.get_mut_ui_element(&UIElementType::BlueFlagMark);
-
-                *ui_flag.get_ui_data_mut().get_is_visible_mut() = self.flag_ui_tick_switch;
-            }
+        if self.flag_ui_tick_switch != was_visible {
+            self.publish_mark(world.main_actor_id, messenger);
         }
 
         self.next_target_swing_position_in_secs -= delta;
@@ -644,6 +645,7 @@ impl Actor for Flag
             MessageType::SpecificActorMessage(message) =>
             {
                 match message {
+                    SpecificActorMessage::RequestHudState => self.publish_mark(from, messenger),
                     SpecificActorMessage::FlagMessage(message) =>
                     {
                         match message

@@ -4,6 +4,7 @@
 
 
 pub mod main_player;
+pub mod hud;
 pub mod diamond;
 pub mod wandering_actor;
 pub mod device;
@@ -16,6 +17,7 @@ pub mod shooting_impact;
 pub mod flag;
 pub mod flag_base;
 pub mod session_controller;
+pub mod ctf_settings_controller;
 pub mod move_w_bonus;
 pub mod hole;
 pub mod wave;
@@ -306,6 +308,7 @@ actor_wrapper! {
         #[allow(dead_code)] // game content that is not wired into the current maps/modes; kept for later
         MoveWBonusSpot(MoveWBonusSpot),
         SessionController(SessionController),
+        CtfSettingsController(ctf_settings_controller::CtfSettingsController),
         Wave(Wave),
         #[allow(dead_code)] // game content that is not wired into the current maps/modes; kept for later
         MoverW(MoverW),
@@ -371,6 +374,10 @@ pub enum CommonActorsMessage {
 
 #[derive(Clone)]
 pub enum SpecificActorMessage {
+    RequestHudState,
+    HudScore(u32, u32),
+    FlagMarkVisible(Team, bool),
+    TutorialLinkRequested(ctf_settings_controller::TutorialLink),
     SessionControllerMessage(SessionControllerMessage),
     DropedRotatorToolMessage(DropedRotatorToolMessage),
     MoveWBonusSpotMessage(MoveWBonusSpotMessage),

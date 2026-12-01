@@ -12,17 +12,16 @@ pub mod pipelines;
 pub mod uniform;
 pub mod camera;
 pub mod raymarch_shader_generator;
-pub(crate) mod ui_renderer;
+pub(crate) mod fyrox_hud;
 mod gpu_context;
 pub(crate) mod render_scheduler;
 mod presentation;
 pub(in crate::engine) use render_scheduler::WindowPresentation;
 pub(crate) mod passes;
-pub use crate::engine::world::render::ImageSource;
 
 pub use self::{
     gpu_context::GpuContext,
-    render_scheduler::{RenderScheduler, WorldTextureId},
+    render_scheduler::{RenderScheduler, WorldOutputInfo, WorldTextureId},
 };
 
 use crate::{

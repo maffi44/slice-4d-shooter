@@ -3,6 +3,8 @@
 
 // The obstacles gun isn't given to players in the current game modes; kept for later.
 #![allow(dead_code)]
+use crate::actor::hud::{HudPart, HudView};
+
 
 
 
@@ -37,11 +39,7 @@ use crate::{
         shared_systems::input::ActionsFrameState,
         world::physics::PhysicsSystem,
         shared_systems::render::ChildVisualElement,
-        world::ui::{
-            UIElement,
-            UIElementType,
-            UISystem
-        },
+
         world::static_object::{
             SphericalVolumeArea,
             VolumeArea
@@ -289,7 +287,7 @@ impl Device for ObstaclesGun {
             _input: &ActionsFrameState,
             _physic_system: &PhysicsSystem,
             _audio_system: &mut AudioSystem,
-            _ui_system: &mut UISystem,
+            _ui_system: &mut HudView,
             _messenger: &mut Messenger,
             _delta: f32,
         ) {
@@ -304,7 +302,7 @@ impl Device for ObstaclesGun {
         input: &ActionsFrameState,
         physic_system: &PhysicsSystem,
         audio_system: &mut AudioSystem,
-        ui_system: &mut UISystem,
+        ui_system: &mut HudView,
         messenger: &mut Messenger,
         delta: f32,
     )
@@ -485,13 +483,11 @@ impl Device for ObstaclesGun {
         }
 
         let bar = match player.team {
-            Team::Red => ui_system.get_mut_ui_element(&UIElementType::ObstacleGunBarRed),
-            Team::Blue => ui_system.get_mut_ui_element(&UIElementType::ObstacleGunBarBlue),
+            Team::Red => ui_system.part(HudPart::ObstacleGunBarRed),
+            Team::Blue => ui_system.part(HudPart::ObstacleGunBarBlue),
         };
 
-        if let UIElement::ProgressBar(bar) = bar {
-            bar.set_bar_value(self.energy / MAX_ENERGY)
-        }
+        bar.set_bar_value(self.energy / MAX_ENERGY);
     }
 
     fn process_while_deactive(
@@ -501,7 +497,7 @@ impl Device for ObstaclesGun {
             _input: &ActionsFrameState,
             _physic_system: &PhysicsSystem,
             _audio_system: &mut AudioSystem,
-            _ui_system: &mut UISystem,
+            _ui_system: &mut HudView,
             _messenger: &mut Messenger,
             delta: f32,
         ) {
@@ -517,7 +513,7 @@ impl Device for ObstaclesGun {
         player: &mut PlayerInnerState,
         physic_system: &PhysicsSystem,
         audio_system: &mut AudioSystem,
-        ui_system: &mut UISystem,
+        ui_system: &mut HudView,
         messenger: &mut Messenger,
         screen_effects: &mut PlayerScreenEffects,
     ) {
@@ -557,23 +553,17 @@ impl Device for ObstaclesGun {
             .clear();
 
 
-        let bar = ui_system.get_mut_ui_element(&UIElementType::ObstacleGunBarRed);
+        let bar = ui_system.part(HudPart::ObstacleGunBarRed);
 
-        if let UIElement::ProgressBar(bar) = bar {
-            bar.ui_data.is_visible = false;
-        }
+        bar.set_visibility(false);
 
-        let bar = ui_system.get_mut_ui_element(&UIElementType::ObstacleGunBarBlue);
+        let bar = ui_system.part(HudPart::ObstacleGunBarBlue);
 
-        if let UIElement::ProgressBar(bar) = bar {
-            bar.ui_data.is_visible = false;
-        }
+        bar.set_visibility(false);
 
-        let img = ui_system.get_mut_ui_element(&UIElementType::ObstacleGunImage);
+        let img = ui_system.part(HudPart::ObstacleGunImage);
 
-        if let UIElement::Image(img) = img {
-            img.ui_data.is_visible = false;
-        }
+        img.set_visibility(false);
     }
 
     fn activate(
@@ -582,45 +572,35 @@ impl Device for ObstaclesGun {
         player: &mut PlayerInnerState,
         _physic_system: &PhysicsSystem,
         _audio_system: &mut AudioSystem,
-        ui_system: &mut UISystem,
+        ui_system: &mut HudView,
         _messenger: &mut Messenger,
     ) {
-        let img = ui_system.get_mut_ui_element(&UIElementType::ObstacleGunImage);
+        let img = ui_system.part(HudPart::ObstacleGunImage);
 
-        if let UIElement::Image(img) = img {
-            img.ui_data.is_visible = true;
-        }
+        img.set_visibility(true);
 
         match player.team
         {
             Team::Red =>
             {
-                let bar = ui_system.get_mut_ui_element(&UIElementType::ObstacleGunBarRed);
+                let bar = ui_system.part(HudPart::ObstacleGunBarRed);
 
-                if let UIElement::ProgressBar(bar) = bar {
-                    bar.ui_data.is_visible = true;
-                }
+                bar.set_visibility(true);
 
-                let bar = ui_system.get_mut_ui_element(&UIElementType::ObstacleGunBarBlue);
+                let bar = ui_system.part(HudPart::ObstacleGunBarBlue);
 
-                if let UIElement::ProgressBar(bar) = bar {
-                    bar.ui_data.is_visible = false;
-                }
+                bar.set_visibility(false);
             }
 
             Team::Blue =>
             {
-                let bar = ui_system.get_mut_ui_element(&UIElementType::ObstacleGunBarBlue);
+                let bar = ui_system.part(HudPart::ObstacleGunBarBlue);
 
-                if let UIElement::ProgressBar(bar) = bar {
-                    bar.ui_data.is_visible = true;
-                }
+                bar.set_visibility(true);
 
-                let bar = ui_system.get_mut_ui_element(&UIElementType::ObstacleGunBarRed);
+                let bar = ui_system.part(HudPart::ObstacleGunBarRed);
 
-                if let UIElement::ProgressBar(bar) = bar {
-                    bar.ui_data.is_visible = false;
-                }
+                bar.set_visibility(false);
             }
         }
     }

@@ -3,7 +3,6 @@
 
 use super::{
     texture_view, Draw, DynamicTextureType, ResourceLoader, TextureDraw, WorldRenderSystem,
-    WorldTextureId,
 };
 use glam::UVec2;
 use std::sync::{
@@ -12,40 +11,10 @@ use std::sync::{
 };
 use tokio::{sync::watch, task::JoinHandle};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct LocalImageKey {
-    owner: WorldTextureId,
-    id: u64,
-    pub(crate) size: UVec2,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ImageSource {
-    Local(LocalImageKey),
-    World(WorldTextureId),
-}
-impl From<LocalImageKey> for ImageSource {
-    fn from(key: LocalImageKey) -> Self {
-        Self::Local(key)
-    }
-}
-impl From<WorldTextureId> for ImageSource {
-    fn from(id: WorldTextureId) -> Self {
-        Self::World(id)
-    }
-}
-impl ImageSource {
-    pub(crate) fn can_sample_from(self, consumer: WorldTextureId) -> bool {
-        match self {
-            Self::Local(key) => key.owner == consumer,
-            Self::World(source) => source.renders_before(consumer),
-        }
-    }
-}
+use fyrox_ui::texture::{TextureResource, TextureResourceExtension};
 
 type PreparedTexture = Result<Arc<TextureDraw>, String>;
 pub(super) struct DynamicTextureInstance {
-    pub(super) key: LocalImageKey,
     pub(super) state: watch::Receiver<Option<PreparedTexture>>,
     task: JoinHandle<()>,
     pub(super) owned: AtomicBool,
@@ -56,18 +25,41 @@ impl Drop for DynamicTextureInstance {
     }
 }
 
-/// The actor owns production. Widgets only keep a non-owning image key.
+/// The actor owns production. Widgets may retain the native image handle independently of that lifetime.
 pub struct DynamicTexture {
-    key: LocalImageKey,
+    image: TextureResource,
     instance: Weak<DynamicTextureInstance>,
-    dirty: Arc<AtomicBool>,
+    dirty: Option<Arc<AtomicBool>>,
 }
 impl DynamicTexture {
-    pub fn image(&self) -> LocalImageKey {
-        self.key
+    pub(in crate::engine::world) fn headless(size: UVec2) -> Self {
+        Self {
+            image: TextureResource::new_render_target(size.x, size.y),
+            instance: Weak::new(),
+            dirty: None,
+        }
+    }
+    pub fn image(&self) -> TextureResource {
+        self.image.clone()
+    }
+    fn validate_headless_extent(&self) -> Result<(), String> {
+        match self.image.data_ref().kind() {
+            fyrox_ui::texture::TextureKind::Rectangle { width, height }
+                if width == 0 || height == 0 =>
+            {
+                Err(format!(
+                    "Invalid texture size {}",
+                    UVec2::new(width, height)
+                ))
+            }
+            _ => Ok(()),
+        }
     }
     #[allow(dead_code)] // Actors may poll while the world keeps simulating.
     pub fn try_ready(&self) -> Option<Result<(), String>> {
+        if self.dirty.is_none() {
+            return Some(self.validate_headless_extent());
+        }
         let Some(instance) = self.instance.upgrade() else {
             return Some(Err("World was dropped".into()));
         };
@@ -78,6 +70,9 @@ impl DynamicTexture {
     }
     #[allow(dead_code)] // Loading callers can wait independently of simulation and rendering.
     pub async fn ready(&self) -> Result<(), String> {
+        if self.dirty.is_none() {
+            return self.validate_headless_extent();
+        }
         let mut state = self
             .instance
             .upgrade()
@@ -101,7 +96,9 @@ impl Drop for DynamicTexture {
         if let Some(instance) = self.instance.upgrade() {
             instance.owned.store(false, Ordering::Release);
             instance.task.abort();
-            self.dirty.store(true, Ordering::Release);
+            if let Some(dirty) = &self.dirty {
+                dirty.store(true, Ordering::Release);
+            }
         }
     }
 }
@@ -113,13 +110,8 @@ impl WorldRenderSystem {
         texture_type: DynamicTextureType,
         size: UVec2,
     ) -> DynamicTexture {
-        let id = self.next_dynamic_texture_id;
-        self.next_dynamic_texture_id += 1;
-        let key = LocalImageKey {
-            owner: self.texture_id,
-            id,
-            size,
-        };
+        let image = TextureResource::new_render_target(size.x, size.y);
+        let producer_image = image.clone();
         let (pipeline_resource, inputs) = texture_type.request_pipeline_and_inputs(self, loader);
         let gpu = self.gpu.clone();
         let (sender, state) = watch::channel(None);
@@ -152,6 +144,7 @@ impl WorldRenderSystem {
                 Ok(Arc::new(TextureDraw {
                     draw,
                     _pipeline: pipeline,
+                    image: producer_image,
                     view,
                 }))
             }
@@ -166,15 +159,14 @@ impl WorldRenderSystem {
             }
         });
         let instance = Arc::new(DynamicTextureInstance {
-            key,
             state,
             task,
             owned: AtomicBool::new(true),
         });
         let handle = DynamicTexture {
-            key,
+            image,
             instance: Arc::downgrade(&instance),
-            dirty: self.dirty.clone(),
+            dirty: Some(self.dirty.clone()),
         };
         self.dynamic_textures.push(instance);
         handle

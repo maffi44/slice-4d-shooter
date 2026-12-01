@@ -46,12 +46,13 @@ Read the main task first and follow relevant context links when the reasons behi
 ## License
 
 The project's original source code, including the client and servers, is licensed under the **GNU Affero General Public License, version 3 or later** (`AGPL-3.0-or-later`). Third-party components retain their own licenses.  
-See the [`LICENSE.txt`](LICENSE.txt) file for full terms. The Windows installer includes `LICENSE.txt`, `CREDITS.md` and the bundled WinSparkle/Matchbox notices (`licenses/`).
+See the [`LICENSE.txt`](LICENSE.txt) file for full terms. The Windows installer includes `LICENSE.txt`, `CREDITS.md` and the bundled WinSparkle, Matchbox, Fyrox UI and Lato notices (`licenses/`).
 
 This project incorporates third-party components under their respective licenses:
 
 *   **WinSparkle** (located in the `dll/` directory): Copyright (c) 2009-2025 Vaclav Slavik. Licensed under the MIT license reproduced in [`dll/LICENSE.txt`](dll/LICENSE.txt). This software includes components from the OpenSSL Project.
 *   **Modified `matchbox_signaling` crate**: The original work is licensed under either **MIT** or **Apache 2.0**. The modified source code, original licenses, README, and a `NOTICE` file describing the changes are located in the `matchbox_signaling_modified/` directory.
+*   **Fyrox UI** is distributed under the MIT license. Its embedded Lato fonts use the SIL Open Font License 1.1. The source revision and local changes are listed in the [Fyrox UI notice](vendor/fyrox-ui/NOTICE).
 *   **Audio Assets**: Various sound effects are used under **CC0 1.0**, **CC BY 3.0**, and **CC BY 4.0** licenses. A complete list with attribution is available in the [`CREDITS.md`](CREDITS.md) file.
 
 ### Original Assets and Trademark
@@ -166,6 +167,9 @@ If you are going to connect to the official servers, then the version of the gam
 
 Actors and devices receive a resource loader in their constructors and access it as `shared.resources` during ticks. To embed a gameplay sound, place its WAV under `src/assets/sounds/` and use `load_media(embedded_asset!("sounds/name.wav"), retention)` in its constructor. Cargo generates a catalog from these markers and embeds each marked path once per client binary. Instances share decoded buffers for the session. Headless worlds skip sound decoding. Each cached map keeps one actor set ready for its next activation. While a destination map loads, the current world continues ticking, including in older maps with `async_load: false`.
 
+Game actors build and own their HUDs with Fyrox UI in both windowed and headless games. A headless host runs widget messages and gameplay updates while skipping screen layout, drawing and display-only PNG loading. The graphical client uses one window, including when a widget displays a nested world. See the [engine architecture](docs/engine-architecture.md).
+
+
 After launching the graphical client, GPU initialization and initial-map preparation run in the background while the window continues processing events. The window is initially blank; the splash appears once rendering is ready. Shader compilation may take some time, depending on your computer. Closing during loading hides the window immediately; the process finishes after any already-running initialization step returns. See [engine startup](docs/engine-architecture.md) for the loading sequence and remaining synchronous world activation.
 
 If the FPS of the game client is **too low**, you can press the `i` key (each tap reduces the screen resolution by 5 percent) to lower the rendering resolution.
@@ -187,7 +191,7 @@ Both `-l` and in-game transitions prefer local map JSON over the bundled map of 
 
 The client bundles one supported level, `capture_the_flag_map`. Earlier level files are preserved under `src/assets/maps/old_maps_archive/`.
 
-`J`/`K` lower/raise mouse sensitivity, and `N`/`M` lower/raise volume. `Esc` leaves fullscreen and releases the cursor; `Enter` returns to fullscreen and captures it.
+`J`/`K` lower/raise mouse sensitivity, and `N`/`M` lower/raise volume. In the CTF demo, `Esc` exits the game. `Enter` or a left click captures the cursor in the fullscreen window.
 
 Your settings (mouse sensitivity, volume, render resolution, shadows, target render frame rate) are saved in `user_settings.json` in the platform config directory (`~/.config/slice4d/` on Linux, `%APPDATA%\Slice4D\` on Windows, `~/Library/Application Support/Slice4D/` on macOS), or next to the executable if a `user_settings.json` is placed there.
 

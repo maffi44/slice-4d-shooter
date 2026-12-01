@@ -1,6 +1,7 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
+use crate::actor::hud::{HudPart, HudView};
 use crate::engine::shared_systems::audio::AudioSystem;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
 use fyrox_sound::buffer::SoundBufferResource;
@@ -32,11 +33,7 @@ use crate::{
         shared_systems::input::ActionsFrameState,
         world::physics::PhysicsSystem,
         shared_systems::render::ChildVisualElement,
-        world::ui::{
-            UIElement,
-            UIElementType,
-            UISystem
-        }
+
     },
     engine::transform::{Transform, FORWARD}
 };
@@ -286,7 +283,7 @@ impl Device for MachineGun {
         input: &ActionsFrameState,
         physic_system: &PhysicsSystem,
         audio_system: &mut AudioSystem,
-        ui_system: &mut UISystem,
+        ui_system: &mut HudView,
         messenger: &mut Messenger,
         delta: f32,
     ) {
@@ -323,18 +320,16 @@ impl Device for MachineGun {
         }
 
         let bar = match player.team {
-            Team::Red => ui_system.get_mut_ui_element(&UIElementType::MachinegunBarRed),
-            Team::Blue => ui_system.get_mut_ui_element(&UIElementType::MachinegunBarBlue),
+            Team::Red => ui_system.part(HudPart::MachinegunBarRed),
+            Team::Blue => ui_system.part(HudPart::MachinegunBarBlue),
         };
 
-        if let UIElement::ProgressBar(bar) = bar {
-            let value = {
-                (self.temperature / MAX_TEMPERTURE)
-                    .clamp(0.0, 1.0)
-            };
-            
-            bar.set_bar_value(value)
-        }
+        let value = {
+            (self.temperature / MAX_TEMPERTURE)
+                .clamp(0.0, 1.0)
+        };
+
+        bar.set_bar_value(value);
     }
 
     fn process_while_player_is_not_alive(
@@ -344,7 +339,7 @@ impl Device for MachineGun {
             _input: &ActionsFrameState,
             _physic_system: &PhysicsSystem,
             _audio_system: &mut AudioSystem,
-            _ui_system: &mut UISystem,
+            _ui_system: &mut HudView,
             _messenger: &mut Messenger,
             _delta: f32,
         ) {
@@ -358,7 +353,7 @@ impl Device for MachineGun {
             _input: &ActionsFrameState,
             _physic_system: &PhysicsSystem,
             _audio_system: &mut AudioSystem,
-            ui_system: &mut UISystem,
+            ui_system: &mut HudView,
             _messenger: &mut Messenger,
             delta: f32,
         ) {
@@ -366,18 +361,16 @@ impl Device for MachineGun {
             self.time_from_prev_shot += delta;
 
             let bar = match player.team {
-                Team::Red => ui_system.get_mut_ui_element(&UIElementType::MachinegunBarRed),
-                Team::Blue => ui_system.get_mut_ui_element(&UIElementType::MachinegunBarBlue),
+                Team::Red => ui_system.part(HudPart::MachinegunBarRed),
+                Team::Blue => ui_system.part(HudPart::MachinegunBarBlue),
             };
 
-            if let UIElement::ProgressBar(bar) = bar {
-                let value = {
-                    (self.temperature / MAX_TEMPERTURE)
-                        .clamp(0.0, 1.0)
-                };
-                
-                bar.set_bar_value(value)
-            }
+            let value = {
+                (self.temperature / MAX_TEMPERTURE)
+                    .clamp(0.0, 1.0)
+            };
+
+            bar.set_bar_value(value);
     }
 
     fn deactivate(
@@ -386,28 +379,22 @@ impl Device for MachineGun {
             _player: &mut PlayerInnerState,
             _physic_system: &PhysicsSystem,
             _audio_system: &mut AudioSystem,
-            ui_system: &mut UISystem,
+            ui_system: &mut HudView,
             _messenger: &mut Messenger,
             _screen_effects: &mut PlayerScreenEffects,
         ) {
 
-            let bar = ui_system.get_mut_ui_element(&UIElementType::MachinegunBarRed);
+            let bar = ui_system.part(HudPart::MachinegunBarRed);
 
-            if let UIElement::ProgressBar(bar) = bar {
-                bar.ui_data.is_visible = false;
-            }
+            bar.set_visibility(false);
     
-            let bar = ui_system.get_mut_ui_element(&UIElementType::MachinegunBarBlue);
+            let bar = ui_system.part(HudPart::MachinegunBarBlue);
     
-            if let UIElement::ProgressBar(bar) = bar {
-                bar.ui_data.is_visible = false;
-            }
+            bar.set_visibility(false);
     
-            let img = ui_system.get_mut_ui_element(&UIElementType::MachinegunImage);
+            let img = ui_system.part(HudPart::MachinegunImage);
     
-            if let UIElement::Image(img) = img {
-                img.ui_data.is_visible = false;
-            }
+            img.set_visibility(false);
     }
 
     fn activate(
@@ -416,45 +403,35 @@ impl Device for MachineGun {
             player: &mut PlayerInnerState,
             _physic_system: &PhysicsSystem,
             _audio_system: &mut AudioSystem,
-            ui_system: &mut UISystem,
+            ui_system: &mut HudView,
             _messenger: &mut Messenger,
         ) {
-            let img = ui_system.get_mut_ui_element(&UIElementType::MachinegunImage);
+            let img = ui_system.part(HudPart::MachinegunImage);
 
-            if let UIElement::Image(img) = img {
-                img.ui_data.is_visible = true;
-            }
+            img.set_visibility(true);
     
             match player.team
             {
                 Team::Red =>
                 {
-                    let bar = ui_system.get_mut_ui_element(&UIElementType::MachinegunBarRed);
+                    let bar = ui_system.part(HudPart::MachinegunBarRed);
     
-                    if let UIElement::ProgressBar(bar) = bar {
-                        bar.ui_data.is_visible = true;
-                    }
+                    bar.set_visibility(true);
     
-                    let bar = ui_system.get_mut_ui_element(&UIElementType::MachinegunBarBlue);
+                    let bar = ui_system.part(HudPart::MachinegunBarBlue);
     
-                    if let UIElement::ProgressBar(bar) = bar {
-                        bar.ui_data.is_visible = false;
-                    }
+                    bar.set_visibility(false);
                 }
     
                 Team::Blue =>
                 {
-                    let bar = ui_system.get_mut_ui_element(&UIElementType::MachinegunBarBlue);
+                    let bar = ui_system.part(HudPart::MachinegunBarBlue);
     
-                    if let UIElement::ProgressBar(bar) = bar {
-                        bar.ui_data.is_visible = true;
-                    }
+                    bar.set_visibility(true);
     
-                    let bar = ui_system.get_mut_ui_element(&UIElementType::MachinegunBarRed);
+                    let bar = ui_system.part(HudPart::MachinegunBarRed);
     
-                    if let UIElement::ProgressBar(bar) = bar {
-                        bar.ui_data.is_visible = false;
-                    }
+                    bar.set_visibility(false);
                 }
             }
     }

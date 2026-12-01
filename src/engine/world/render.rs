@@ -6,10 +6,10 @@ mod dynamic_texture;
 mod dynamic_texture_type;
 use buffers::WorldGpuBuffers;
 use dynamic_texture::DynamicTextureInstance;
-pub use dynamic_texture::{DynamicTexture, ImageSource, LocalImageKey};
+pub use dynamic_texture::DynamicTexture;
 pub use dynamic_texture_type::{DynamicTextureType, ScannerPlane};
 
-use super::{actors::Actors, ui::UISystem, world_descriptor::WorldDescriptor, WorldRenderConfig};
+use super::{actors::Actors, world_descriptor::WorldDescriptor, WorldRenderConfig};
 use crate::engine::shared_systems::{
     render::{
         passes::{texture_view, Draw, TextureDraw, WorldPlan},
@@ -35,6 +35,7 @@ use winit::dpi::PhysicalSize;
 
 pub struct WorldRenderSystem {
     shared: Arc<WorldRenderShared>,
+    hud_packet:crate::engine::shared_systems::render::fyrox_hud::HudPacket,
     texture_id: WorldTextureId,
     gpu: GpuContext,
     runtime: Handle,
@@ -49,7 +50,6 @@ pub struct WorldRenderSystem {
     pending_scene: Option<Resource<RenderPipelineResource>>,
     upscale: bool,
     dynamic_textures: Vec<Arc<DynamicTextureInstance>>,
-    next_dynamic_texture_id: u64,
     dirty: Arc<AtomicBool>,
 }
 
@@ -89,8 +89,8 @@ impl WorldRenderSystem {
             _sky: descriptor_gpu.sky.clone(),
             pending_scene: None,
             upscale: config.with_upscale.unwrap_or(descriptor.with_upscale),
+            hud_packet:Default::default(),
             dynamic_textures: Vec::new(),
-            next_dynamic_texture_id: 0,
             dirty: Arc::new(AtomicBool::new(true)),
         })
     }
@@ -116,7 +116,7 @@ impl WorldRenderSystem {
         Ok(())
     }
 
-    pub fn update(&mut self, actors: &Actors, ui: &mut UISystem, shared: &EngineSharedSystems) {
+    pub fn update(&mut self, actors: &Actors, shared: &EngineSharedSystems) {
         let (resolution, _) = self.shared.output();
 
         let output_size = PhysicalSize::new(resolution.x.max(1), resolution.y.max(1));
@@ -155,50 +155,50 @@ impl WorldRenderSystem {
             }
         }
 
-        let aspect = resolution.x as f32 / resolution.y as f32;
-        if self.dirty.swap(false, Ordering::AcqRel) || ui.bindings_changed {
+        if self.dirty.swap(false, Ordering::AcqRel) {
             self.dynamic_textures
                 .retain(|entry| entry.owned.load(Ordering::Acquire));
-            let ready: Vec<_> = self
+            let textures = self
                 .dynamic_textures
                 .iter()
-                .filter_map(|entry| {
-                    entry
-                        .state
-                        .borrow()
-                        .as_ref()?
-                        .as_ref()
-                        .ok()
-                        .map(|draw| (entry.key, draw.clone()))
-                })
+                .filter_map(|entry| entry.state.borrow().as_ref()?.as_ref().ok().cloned())
                 .collect();
-            let scheduler = shared.render.as_ref().unwrap();
-            let draws = scheduler
-                .ui_renderer
-                .prepare(&self.gpu.device, ui, aspect, |key| {
-                    ready
-                        .iter()
-                        .find(|(id, _)| *id == key)
-                        .map(|(_, draw)| draw.view.clone())
-                });
-            ui.write_buffers_ui(&self.gpu.queue, aspect);
-            scheduler.publish(
+            shared.render.as_ref().unwrap().publish(
                 self.texture_id,
                 Arc::new(WorldPlan {
                     scene: self.scene.clone(),
                     upscale: self.upscale,
-                    textures: ready.into_iter().map(|(_, draw)| draw).collect(),
-                    ui: draws,
+                    textures,
                 }),
             );
-            ui.bindings_changed = false;
-        } else {
-            ui.write_buffers_ui(&self.gpu.queue, aspect);
         }
+    }
+
+    pub fn output_image(&self) -> fyrox_ui::texture::TextureResource {
+        self.shared.output_image.clone()
+    }
+
+    pub(super) fn ui_size(&self) -> fyrox_core::algebra::Vector2<f32> {
+        let (resolution, scale) = self.shared.output();
+        let (size, _) = crate::engine::shared_systems::render::render_scheduler::target_sizes(
+            resolution,
+            scale,
+            self.upscale,
+            self.gpu.device.limits().max_texture_dimension_2d,
+        );
+        fyrox_core::algebra::Vector2::new(size.x as f32, size.y as f32)
+    }
+
+    pub(super) fn publish_hud(&mut self, ui: &mut fyrox_ui::UserInterface) {
+        self.shared.hud.publish(ui,&mut self.hud_packet);
     }
 
     pub fn texture_id(&self) -> WorldTextureId {
         self.texture_id
+    }
+
+    pub fn output_info(&self) -> Option<crate::engine::shared_systems::render::WorldOutputInfo> {
+        self.shared.submitted_output()
     }
 
     #[allow(dead_code)] // nested-world API (issues/programming/engine-refactoring-world-isolation/), not used by the game yet

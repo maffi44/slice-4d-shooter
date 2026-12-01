@@ -4,6 +4,82 @@
 use super::*;
 
 #[test]
+fn hud_png_is_a_shared_fyrox_image_resource_and_headless_skips_it() {
+    use fyrox_ui::{
+        core::algebra::Vector2, image::ImageBuilder, widget::WidgetBuilder, UserInterface,
+    };
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let system = ResourceSystem::new(runtime.handle().clone(), Some(watch::channel(None).1));
+    let key = crate::embedded_asset!("textures/crosshair_hud.png");
+    let mut loader = system.loader();
+    let texture = loader
+        .load_media::<Texture>(key, Retention::WhileUsed)
+        .unwrap();
+    let same = loader.load::<Texture>("textures/crosshair_hud.png", Retention::WhileUsed);
+    assert_eq!(texture.key(), same.key());
+    let ready = runtime.block_on(texture).unwrap();
+    let TextureKind::Rectangle { width, height } = ready.data_ref().kind() else {
+        panic!("Expected a 2D HUD texture");
+    };
+    assert!(width > 0 && height > 0);
+    assert_eq!(
+        ready.data_ref().data().len(),
+        width as usize * height as usize * 4
+    );
+    let size = Vector2::new(1920., 1080.);
+    let mut ui = UserInterface::new(size);
+    let image = ImageBuilder::new(WidgetBuilder::new())
+        .with_texture(ready)
+        .with_sync_with_texture_size(true)
+        .with_keep_aspect_ratio(false)
+        .build(&mut ui.build_ctx());
+    ui.update(size, 0., &Default::default());
+    assert_eq!(ui[image].desired_size(), Vector2::new(width as f32, height as f32));
+
+    let headless = ResourceSystem::new(runtime.handle().clone(), None);
+    let mut dependencies = Vec::new();
+    assert!(headless
+        .loader_with_dependencies(&mut dependencies)
+        .load_media::<Texture>(key, Retention::Session)
+        .is_none());
+    assert!(dependencies.is_empty());
+    assert_eq!(headless.manager.state().len(), 0);
+    let identity = headless.loader_with_dependencies(&mut dependencies).hud_texture(key);
+    assert!(identity.clone().into_untyped().is_unloaded());
+    assert!(dependencies.is_empty());
+    assert_eq!(identity.key(), headless.loader().hud_texture(key).key());
+    let required = headless.loader().load::<Texture>(key, Retention::WhileUsed);
+    assert_eq!(required.key(), identity.key());
+    runtime.block_on(required).unwrap();
+}
+
+#[test]
+fn disk_png_preserves_rgba_and_reports_decode_failure() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let system = ResourceSystem::new(runtime.handle().clone(), Some(watch::channel(None).1));
+    let mut loader = system.loader();
+    let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    std::fs::create_dir(&dir).unwrap();
+    let valid = dir.join("one.png");
+    let broken = dir.join("broken.png");
+    let color = [100, 150, 200, 80];
+    image::RgbaImage::from_pixel(1, 1, image::Rgba(color))
+        .save(&valid)
+        .unwrap();
+    std::fs::write(&broken, b"broken PNG").unwrap();
+    let image = runtime.block_on(loader.load::<Texture>(valid.to_str().unwrap(), Retention::WhileUsed));
+    let failure = runtime.block_on(loader.load::<Texture>(broken.to_str().unwrap(), Retention::WhileUsed));
+    std::fs::remove_dir_all(dir).unwrap();
+    assert_eq!(image.unwrap().data_ref().data(), color);
+    assert!(format!("{:?}", failure.unwrap_err()).contains("broken.png"));
+}
+
+#[test]
 fn tick_reads_pending_ready_and_failed_resources_without_waiting() {
     use std::task::Poll;
     let unloaded = Resource::<WorldResource>::from(Uuid::new_v4());

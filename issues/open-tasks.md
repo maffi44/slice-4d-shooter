@@ -6,7 +6,7 @@ Sorted by priority, then status group (awaiting review → decision pending → 
 
 | Task | Priority | Complexity | Status | Created | Review |
 |---|---|---|---|---|---|
-| [Integrate Fyrox UI for world HUDs and multiple windows](programming/fyrox-ui/) | High | Very complex | Open — design pending | 2026-11-24 | — |
+| [Integrate Fyrox UI for actor-owned world HUDs](programming/fyrox-ui/) | High | Very complex | Implemented — awaiting author review | 2026-11-24 | — |
 | [In-world 4D screens](programming/in-world-4d-screens/) | High | Very complex | Backlog — design pending | 2026-11-12 | — |
 | [Global allocator: keep, replace or remove?](programming/global-allocator/) | Normal | Moderate | Open — decision or implementation pending | 2026-11-13 | 12 |
 | [Engine tick scheduling](programming/engine-tick-rate/) | Normal | Moderate | Open — decision or implementation pending | 2026-11-13 | — |
@@ -67,7 +67,7 @@ Estimates cover the work and verification described in each task. Within each gr
 
 ### Very complex
 
-- [Integrate Fyrox UI for world HUDs and multiple windows](programming/fyrox-ui/)
+- [Integrate Fyrox UI for actor-owned world HUDs](programming/fyrox-ui/)
 - [In-world 4D screens](programming/in-world-4d-screens/)
 - [Authoritative server and transport](programming/network-authoritative-server-and-transport/)
 - [Server side of the engine: many cheap session instances](programming/server-engine/)

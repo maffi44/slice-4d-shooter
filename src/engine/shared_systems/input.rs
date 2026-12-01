@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use gilrs::{Button, Event, Gilrs};
 use winit::{
     event::{
-        ElementState, KeyEvent, MouseButton, MouseScrollDelta
+        DeviceEvent, ElementState, MouseButton, MouseScrollDelta, WindowEvent
     },
     keyboard::{
         KeyCode,
@@ -48,9 +48,6 @@ pub struct ActionsFrameState {
     pub second_mouse: Action,
     pub middle_mouse: Action,
     pub w_aim: Action,
-    pub increase_render_quality: Action,
-    pub decrease_render_quality: Action,
-    pub shadows_toggle: Action,
     pub connect_to_server: Action,
     pub arrow_up: Action,
     pub arrow_down: Action,
@@ -90,9 +87,6 @@ impl ActionsFrameState {
         let mut activate_hand_slot_3 = Action::new();
         let mut enable_w_aim = Action::new();
         let mut show_hide_controls = Action::new();
-        let mut increase_render_quality = Action:: new();
-        let mut decrease_render_quality = Action:: new();
-        let mut shadows_toggle = Action:: new();
         let mut connect_to_server = Action:: new();
         let mut arrow_up = Action::new();
         let mut arrow_down = Action::new();
@@ -125,9 +119,6 @@ impl ActionsFrameState {
                 ButtonActions::WUp => w_up = action.clone(),
                 ButtonActions::EnableWAim => enable_w_aim = action.clone(),
                 ButtonActions::ShowHideControls => show_hide_controls = action.clone(),
-                ButtonActions::IncreaseRenderQuality => increase_render_quality = action.clone(),
-                ButtonActions::DecreaseRenderQuality => decrease_render_quality = action.clone(),
-                ButtonActions::ShadowsToggle => shadows_toggle = action.clone(),
                 ButtonActions::ConnectToServer => connect_to_server = action.clone(),
                 ButtonActions::ArrowUp => arrow_up = action.clone(),
                 ButtonActions::ArrowDown => arrow_down = action.clone(),
@@ -157,9 +148,6 @@ impl ActionsFrameState {
             middle_mouse,
             mouse_axis,
             w_aim: enable_w_aim,
-            increase_render_quality,
-            decrease_render_quality,
-            shadows_toggle,
             show_hide_controls,
             connect_to_server,
             arrow_up,
@@ -193,9 +181,6 @@ impl ActionsFrameState {
         let activate_hand_slot_3 = Action::new();
         let w_aim = Action::new();
         let show_hide_controls = Action::new();
-        let increase_render_quality = Action:: new();
-        let decrease_render_quality = Action:: new();
-        let shadows_toggle = Action:: new();
         let connect_to_server = Action::new();
         let arrow_up = Action::new();
         let arrow_down = Action::new();
@@ -227,9 +212,6 @@ impl ActionsFrameState {
             second_mouse,
             middle_mouse,
             w_aim,
-            increase_render_quality,
-            decrease_render_quality,
-            shadows_toggle,
             connect_to_server,
             arrow_up,
             arrow_down,
@@ -273,10 +255,7 @@ pub enum ButtonActions {
     SecondMouse,
     MiddleMouse,
     EnableWAim,
-    IncreaseRenderQuality,
-    DecreaseRenderQuality,
     ConnectToServer,
-    ShadowsToggle,
     ArrowUp,
     ArrowDown,
     ArrowLeft,
@@ -287,7 +266,24 @@ pub enum ButtonActions {
 // for future user settings
 
 
+/// Physical window button changes, kept in delivery order until the end of this tick.
+#[derive(Clone, Copy)]
+pub struct WindowButtonEvent {
+    pub button: SomeButton,
+    pub state: ElementState,
+    pub repeat: bool,
+}
+
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum WindowButtonOwner {
+    Gameplay,
+    Ui,
+}
+
 pub struct InputSystem {
+    pressed_window_buttons: HashMap<SomeButton, WindowButtonOwner>,
+    pointer_over_ui: bool,
+    window_buttons: Vec<WindowButtonEvent>,
     /// All input actions with their state and pressed-buttons counter.
     actions: Vec<(ButtonActions, Action, i32)>,
     /// Button → index into `actions`. Several buttons (keyboard, mouse, gamepad) can share one action.
@@ -462,18 +458,6 @@ impl InputSystem {
             enable_w_aim
         );
         actions_table.insert(
-            SomeButton::KeyCode(KeyCode::KeyI),
-            add_action(&mut actions, ButtonActions::DecreaseRenderQuality)
-        );
-        actions_table.insert(
-            SomeButton::KeyCode(KeyCode::KeyO),
-            add_action(&mut actions, ButtonActions::IncreaseRenderQuality)
-        );
-        actions_table.insert(
-            SomeButton::KeyCode(KeyCode::KeyP),
-            add_action(&mut actions, ButtonActions::ShadowsToggle)
-        );
-        actions_table.insert(
             SomeButton::KeyCode(KeyCode::KeyG),
             add_action(&mut actions, ButtonActions::ConnectToServer)
         );
@@ -503,6 +487,9 @@ impl InputSystem {
             actions,
             actions_table,
             frame_actions: ActionsFrameState::empty(),
+            pressed_window_buttons: Default::default(),
+            pointer_over_ui: false,
+            window_buttons: Vec::new(),
             mouse_axis: Vec2::ZERO,
             gamepad_right_stick_axis: Vec2::ZERO,
             gamepad_left_stick_axis: Vec2::ZERO,
@@ -539,6 +526,7 @@ impl InputSystem {
 
 
     pub fn reset_input(&mut self) {
+        self.window_buttons.clear();
 
         for action_pair in self.actions.iter_mut() {
             action_pair.1.is_action_just_pressed = false;
@@ -564,39 +552,105 @@ impl InputSystem {
         self.gamepad_left_stick_axis += delta * -MOUSE_SENSITIVITY;
     }
 
-    pub fn set_keyboard_input(&mut self, input: &KeyEvent) {
+    pub fn window_buttons(&self) -> &[WindowButtonEvent] {
+        &self.window_buttons
+    }
 
-        if let PhysicalKey::Code(keycode) = input.physical_key {
-    
-            if let Some(action_pair) =
-            self.actions_table.get(&SomeButton::KeyCode(keycode)) {
+    pub fn device_event(&mut self, event: DeviceEvent) {
+        if self.pointer_over_ui {
+            return;
+        }
+        match event {
+            DeviceEvent::MouseMotion { delta: (x, y) } => {
+                self.add_mouse_delta(Vec2::new(x as f32, y as f32))
+            }
 
-                let (_,action,pressed_count) = &mut self.actions[*action_pair];
+            _ => {}
+        }
+    }
 
-                match input.state {
-                    ElementState::Pressed => {
-                        *pressed_count += 1;
-
-                        if action.is_action_pressed {
-                            action.is_action_just_pressed = false;
-                        } else {
-                            action.is_action_just_pressed = true;
-                        }
-                        
-                        action.is_action_pressed = true;
-                    },
-                    ElementState::Released => {
-                        *pressed_count -= 1;
-
+    pub fn window_event(&mut self, event: &WindowEvent, send_to_ui: impl FnOnce() -> bool) {
+        let (button, state, repeat) = match event {
+            WindowEvent::KeyboardInput { event, .. } => {
+                let PhysicalKey::Code(key) = event.physical_key else {
+                    send_to_ui();
+                    return;
+                };
+                (SomeButton::KeyCode(key), event.state, event.repeat)
+            }
+            WindowEvent::MouseInput { button, state, .. } => {
+                (SomeButton::MouseButton(*button), *state, false)
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                if !send_to_ui() {
+                    self.set_mouse_wheel_input(*delta)
+                }
+                return;
+            }
+            WindowEvent::CursorMoved { .. } => {
+                self.pointer_over_ui = send_to_ui();
+                return;
+            }
+            WindowEvent::Focused(false) => {
+                send_to_ui();
+                for (button, owner) in self.pressed_window_buttons.drain() {
+                    if owner != WindowButtonOwner::Gameplay {
+                        continue;
+                    }
+                    if let Some(&index) = self.actions_table.get(&button) {
+                        let (_, action, count) = &mut self.actions[index];
+                        *count = (*count - 1).max(0);
+                        action.is_action_pressed = *count > 0;
                         action.is_action_just_pressed = false;
-                        action.is_action_pressed = false;
-                        if *pressed_count <= 0
-                        {
-                            *pressed_count = 0;
-                        }
                     }
                 }
+                self.pointer_over_ui = false;
+                self.mouse_axis = Vec2::ZERO;
+                self.mouse_wheel_delta = Vec2::ZERO;
+                return;
             }
+            _ => {
+                send_to_ui();
+                return;
+            }
+        };
+        match (state, repeat) {
+            (ElementState::Pressed, false) => {
+                let std::collections::hash_map::Entry::Vacant(slot) =
+                    self.pressed_window_buttons.entry(button)
+                else {
+                    return;
+                };
+                let owner = if send_to_ui() {
+                    WindowButtonOwner::Ui
+                } else {
+                    WindowButtonOwner::Gameplay
+                };
+                slot.insert(owner);
+                if owner == WindowButtonOwner::Ui {
+                    return;
+                }
+            }
+            _ => {
+                let owner = if state.is_pressed() {
+                    self.pressed_window_buttons.get(&button).copied()
+                } else {
+                    self.pressed_window_buttons.remove(&button)
+                };
+                match owner {
+                    Some(WindowButtonOwner::Gameplay) => {}
+                    Some(WindowButtonOwner::Ui) => {
+                        send_to_ui();
+                        return;
+                    }
+                    None => return,
+                }
+            }
+        }
+        match button {
+            SomeButton::KeyCode(key) => self.keyboard_event(key, state, repeat),
+            SomeButton::MouseButton(mouse) => self.set_mouse_button_input(&mouse, &state),
+            SomeButton::GamepadButton(_) => unreachable!(),
         }
     }
 
@@ -633,37 +687,30 @@ impl InputSystem {
         }
     }
 
-    #[allow(dead_code)] // input API (W actions, gamepad sticks), not used by the game yet
-    pub fn set_keyboard_input_by_keycode(&mut self, keycode: KeyCode, state: ElementState) {
-    
-        if let Some(action_pair) =
-        self.actions_table.get(&SomeButton::KeyCode(keycode)) {
+    #[allow(dead_code)] // Synthetic keyboard input for headless hosts.
+    pub fn set_keyboard_input_by_keycode(&mut self, key: KeyCode, state: ElementState) {
+        self.keyboard_event(key, state, false);
+    }
 
-            let (_,action,pressed_count) = &mut self.actions[*action_pair];
-
-            match state {
-                ElementState::Pressed => {
-                    *pressed_count += 1;
-
-                    if action.is_action_pressed {
-                        action.is_action_just_pressed = false;
-                    } else {
-                        action.is_action_just_pressed = true;
-                    }
-                    
-                    action.is_action_pressed = true;
-                },
-                ElementState::Released => {
-                    *pressed_count -= 1;
-
-                    action.is_action_just_pressed = false;
-                    action.is_action_pressed = false;
-                    if *pressed_count <= 0
-                    {
-                        *pressed_count = 0;
-                    }
-                }
-            }
+    pub fn keyboard_event(&mut self, key: KeyCode, state: ElementState, repeat: bool) {
+        let button = SomeButton::KeyCode(key);
+        self.window_buttons.push(WindowButtonEvent {
+            button,
+            state,
+            repeat,
+        });
+        let Some(&index) = self.actions_table.get(&button) else {
+            return;
+        };
+        let (_, action, pressed_count) = &mut self.actions[index];
+        action.is_action_just_pressed = state.is_pressed() && !action.is_action_pressed;
+        action.is_action_pressed = state.is_pressed();
+        if repeat {
+            return;
+        }
+        match state {
+            ElementState::Pressed => *pressed_count += 1,
+            ElementState::Released => *pressed_count = (*pressed_count - 1).max(0),
         }
     }
 
@@ -681,6 +728,9 @@ impl InputSystem {
     }
 
     pub fn set_mouse_button_input(&mut self, button: &MouseButton, state: &ElementState) {
+        self.window_buttons.push(WindowButtonEvent {
+            button: SomeButton::MouseButton(*button), state: *state, repeat: false,
+        });
         match button {
             MouseButton::Left => {
                 if let Some(action_pair) =

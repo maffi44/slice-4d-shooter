@@ -24,6 +24,9 @@ Source: "dll\WinSparkle.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "CREDITS.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "dll\LICENSE.txt"; DestDir: "{app}\licenses"; DestName: "WinSparkle-LICENSE.txt"; Flags: ignoreversion
+Source: "vendor\fyrox-ui\LICENSE"; DestDir: "{app}\licenses"; DestName: "Fyrox-UI-LICENSE.txt"; Flags: ignoreversion
+Source: "vendor\fyrox-ui\NOTICE"; DestDir: "{app}\licenses"; DestName: "Fyrox-UI-NOTICE.txt"; Flags: ignoreversion
+Source: "vendor\fyrox-ui\Lato-OFL.txt"; DestDir: "{app}\licenses"; Flags: ignoreversion
 Source: "matchbox_signaling_modified\LICENSE-MIT"; DestDir: "{app}\licenses"; DestName: "Matchbox-LICENSE-MIT.txt"; Flags: ignoreversion
 Source: "matchbox_signaling_modified\LICENSE-APACHE"; DestDir: "{app}\licenses"; DestName: "Matchbox-LICENSE-APACHE.txt"; Flags: ignoreversion
 Source: "matchbox_signaling_modified\NOTICE"; DestDir: "{app}\licenses"; DestName: "Matchbox-NOTICE.txt"; Flags: ignoreversion

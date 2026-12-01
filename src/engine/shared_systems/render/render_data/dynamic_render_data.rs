@@ -1689,6 +1689,19 @@ const _: () = {
 };
 
 impl OtherDynamicData {
+    #[cfg(test)]
+    pub(crate) fn overlapping_scanner_contacts() -> Self {
+        let mut data = Self::default();
+        let contact = PlayerProjectionForShader {
+            original_position: [2.1, 0.0, 0.0, 0.0],
+            radius: 1.0,
+            intensity: 1.0,
+            ..Default::default()
+        };
+        data.player_projections[..2].fill(contact);
+        data
+    }
+
     pub fn update(
         &mut self,
         actors: &Actors,

@@ -346,6 +346,7 @@
     },
 
     "actors" : [
+        { "ctf_settings_controller": {} },
         {
             "ctf_session_controller" : {
                 "red_flag_base_position" : {

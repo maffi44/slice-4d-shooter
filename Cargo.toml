@@ -1,7 +1,7 @@
 # Slice 4D Shooter - the first multiplayer shooter set in 4D space
 # Copyright (C) 2023-2026  Timofei Molokov
 
-workspace = { members = [ "net_protocol", "game_server", "matchmaking_server", "matchbox_signaling_modified"], resolver = "2" }
+workspace = { members = [ "net_protocol", "game_server", "matchmaking_server", "matchbox_signaling_modified"], exclude = ["vendor/fyrox-ui"], resolver = "2" }
 [package]
 name = "slice-4d-shooter"
 edition = "2021"
@@ -35,6 +35,8 @@ blink-alloc = {version = "0.4", features = ["sync"]}
 fyrox-sound = "1.0"
 fyrox-resource = "1.0"
 fyrox-core = "1.0"
+fyrox-material = "1.0"
+fyrox-ui = { version = "=1.0.1", path = "vendor/fyrox-ui" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 log = "0.4"
 serde_json = "1.0"

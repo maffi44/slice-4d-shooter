@@ -330,6 +330,11 @@ impl GpuContext
     pub fn create_texture_from_image(&self, image_bytes: &[u8], label: &str) -> wgpu::TextureView
     {
         let (rgba, (width, height)) = decode_image(image_bytes);
+        self.create_texture_from_rgba(&rgba, width, height, label)
+    }
+
+    pub fn create_texture_from_rgba(&self, rgba: &[u8], width: u32, height: u32, label: &str) -> wgpu::TextureView
+    {
 
         let texture = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(label),
@@ -349,7 +354,7 @@ impl GpuContext
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            &rgba,
+            rgba,
             TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(4 * width),

@@ -1,6 +1,7 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
+use crate::actor::hud::{HudPart};
 use crate::engine::shared_systems::audio::AudioSystem;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
 use fyrox_sound::buffer::SoundBufferResource;
@@ -39,15 +40,13 @@ use crate::{
             colliders_container::PhysicalElement,
             kinematic_collider::KinematicColliderMessage,
             PhysicsSystem
-        }, shared_systems::render::{camera::Camera, VisualElement}, world::ui::{
-            UIElement, UIElementType
-        }, world::static_object::{BeamVolumeArea, SphericalVolumeArea, VolumeArea}
+        }, shared_systems::render::{camera::Camera, VisualElement},  world::static_object::{BeamVolumeArea, SphericalVolumeArea, VolumeArea}
     },
     engine::transform::{Transform, BACKWARD, DOWN, FORWARD, UP},
 };
 
 
-use core::panic;
+
 use std::f32::consts::PI;
 use fyrox_sound::source::Status;
 use glam::{
@@ -60,6 +59,7 @@ use super::{
 
 
 pub struct PlayerFor2d3dExample {
+    hud: crate::actor::hud::ActorHud,
     rotating_sound: Option<SoundBufferResource>,
     shifting_sound: Option<SoundBufferResource>,
     player_get_scanned_sound: Option<SoundBufferResource>,
@@ -107,7 +107,8 @@ pub struct PlayerFor2d3dExample {
 
 impl Actor for PlayerFor2d3dExample {
     fn on_added_to_world(&mut self, world: &mut WorldContext, shared: &mut EngineSharedSystems) {
-        self.w_scanner.attach_displays(world,shared);
+        self.hud.attach_player(self.get_id().expect("registered player"), world);
+        self.w_scanner.attach_displays(&self.hud,world,shared);
         self.inner_state.rotating_around_w_sound_handle = shared.audio.spawn_non_spatial_sound(
             &self.rotating_sound,
             0.0,
@@ -142,10 +143,11 @@ impl Actor for PlayerFor2d3dExample {
         world: &mut WorldContext,
         shared: &mut EngineSharedSystems,
     ) {
+        if self.hud.handle_message(&message.message, world.ui.widgets()) { return; }
         let physic_system = world.physics;
         let messenger = &mut *world.messenger;
         let audio_system = &mut shared.audio;
-        let ui_system = &mut *world.ui;
+        let ui_system = &mut self.hud.view(world.ui.widgets());
         let _time_system = &shared.time;
 
         let from = message.from;
@@ -485,13 +487,13 @@ impl Actor for PlayerFor2d3dExample {
                                 match self.inner_state.team {
                                     Team::Red =>
                                     {
-                                        let ui_elem = ui_system.get_mut_ui_element(&UIElementType::BlueFlagBacklight);
-                                        *ui_elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let ui_elem = ui_system.part(HudPart::BlueFlagBacklight);
+                                        ui_elem.set_visibility(true);
                                     }
                                     Team::Blue =>
                                     {
-                                        let ui_elem = ui_system.get_mut_ui_element(&UIElementType::RedFlagBacklight);
-                                        *ui_elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let ui_elem = ui_system.part(HudPart::RedFlagBacklight);
+                                        ui_elem.set_visibility(true);
                                     }
                                 }
 
@@ -729,7 +731,7 @@ impl Actor for PlayerFor2d3dExample {
         let physic_system = world.physics;
         let messenger = &mut *world.messenger;
         let audio_system = &mut shared.audio;
-        let ui_system = &mut *world.ui;
+        let ui_system = &mut self.hud.view(world.ui.widgets());
         let _time_system = &shared.time;
 
 
@@ -1299,6 +1301,7 @@ impl PlayerFor2d3dExample {
         ];
 
         PlayerFor2d3dExample {
+            hud: crate::actor::hud::ActorHud::example(resources),
             rotating_sound: resources.load_media(
                 crate::embedded_asset!("sounds/rotating_around_w.wav"), Retention::Session,
             ),
@@ -1515,7 +1518,7 @@ impl ControlledActor for PlayerFor2d3dExample
     ) {
         let physics_system = world.physics;
         let messenger = &mut *world.messenger;
-        let ui_system = &mut *world.ui;
+        let ui_system = &mut self.hud.view(world.ui.widgets());
         let audio_system = &mut shared.audio;
 
         let spawns: &Vec<Vec4>;
@@ -1601,21 +1604,16 @@ impl ControlledActor for PlayerFor2d3dExample
         );
 
         let health_bar = match self.inner_state.team {
-            Team::Red => ui_system.get_mut_ui_element(&UIElementType::HeathBarRed), 
-            Team::Blue => ui_system.get_mut_ui_element(&UIElementType::HeathBarBlue), 
+            Team::Red => ui_system.part(HudPart::HeathBarRed),
+            Team::Blue => ui_system.part(HudPart::HeathBarBlue),
         };
 
-        if let UIElement::ProgressBar(bar) = health_bar {
-            let bar_value = {
-                (self.inner_state.hp as f32 / PLAYER_MAX_HP as f32)
-                    .clamp(0.0, 1.0)
-            };
+        let bar_value = {
+            (self.inner_state.hp as f32 / PLAYER_MAX_HP as f32)
+                .clamp(0.0, 1.0)
+        };
 
-            bar.set_bar_value(bar_value)
-            
-        } else {
-            panic!("Health Bar is not UIProgressBar")
-        }
+        health_bar.set_bar_value(bar_value);
 
         let my_id = self.get_id().expect("Player have not ActorID");
 

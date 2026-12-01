@@ -8,18 +8,13 @@ use std::{sync::{mpsc::TryRecvError, Arc}, time::Instant};
 use crate::engine::{
     Engine, EngineLoader,
     loader::{LoadEvent, WindowSurface},
-    shared_systems::render::WindowPresentation, world::ui::UIElementType,
+    shared_systems::render::WindowPresentation,
 };
-
-use glam::Vec2;
 
 use winit::{
     application::ApplicationHandler, event::*, event_loop::{
         ControlFlow,
         EventLoop
-    }, keyboard::{
-        KeyCode,
-        PhysicalKey
     }, window::{Fullscreen, Window, WindowAttributes}
 };
 
@@ -233,16 +228,7 @@ impl ApplicationHandler<AppEvent> for MainLoop
     ) {
         let State::Running(engine) = &mut self.state else { return; };
 
-        match event {
-            DeviceEvent::MouseMotion {delta} => {
-                let (x,y) = delta;
-                engine.shared.input.add_mouse_delta(Vec2::new(x as f32, y as f32))
-            },
-            DeviceEvent::MouseWheel { delta } => {
-                engine.shared.input.set_mouse_wheel_input(delta);
-            }
-            _ => {}
-        }
+        engine.shared.input.device_event(event);
     }
 
     fn window_event(
@@ -269,105 +255,6 @@ impl ApplicationHandler<AppEvent> for MainLoop
         }
         let State::Running(engine) = &mut self.state else { return; };
 
-        let Some(window) = engine.window().cloned() else {
-            return;
-        };
-
-        match event {
-            WindowEvent::KeyboardInput {event, ..} => {
-
-                if let PhysicalKey::Code(code) = event.physical_key {
-                    let shared = &mut engine.shared;
-
-                    match code {
-                        KeyCode::Escape => {
-                            if event.state.is_pressed() {
-                                window.set_cursor_visible(true);
-                                window.set_cursor_grab(winit::window::CursorGrabMode::None).unwrap();
-                                window.set_fullscreen(None);
-                            }
-                        },
-                        KeyCode::Enter => {
-                            window.set_cursor_grab(winit::window::CursorGrabMode::Confined).or_else(
-                                |_| window.set_cursor_grab(winit::window::CursorGrabMode::Locked)
-                            ).unwrap();
-                            window.set_cursor_visible(false);
-
-                            if event.state.is_pressed() {
-                                window
-                                    .set_fullscreen(Some(
-                                        Fullscreen::Borderless(
-                                            None
-                                        )
-                                    )
-                                );
-                            }
-                        },
-                        KeyCode::KeyJ | KeyCode::KeyK => {
-                            let delta = shared.time.prev_frame_duration() * 0.4;
-                            let sensitivity = &mut shared.global_settings.user.mouse_sensitivity;
-
-                            *sensitivity = if code == KeyCode::KeyK {*sensitivity + delta} else {*sensitivity - delta};
-                            *sensitivity = sensitivity.max(0.0);
-
-                            if !event.state.is_pressed() {
-                                shared.global_settings.save();
-                            }
-                        },
-                        KeyCode::KeyN | KeyCode::KeyM => {
-                            let delta = shared.time.prev_frame_duration();
-
-                            if code == KeyCode::KeyM {
-                                shared.audio.increase_sound_volume(delta);
-                            } else {
-                                shared.audio.decrease_sound_volume(delta);
-                            }
-
-                            shared.global_settings.user.master_volume = shared.audio.master_volume;
-
-                            if !event.state.is_pressed() {
-                                shared.global_settings.save();
-                            }
-                        },
-                        KeyCode::KeyY | KeyCode::KeyH => {
-                            if event.state == ElementState::Pressed
-                                && engine.root_world.as_ref().and_then(|w| w.ui.ui_elements.get(&UIElementType::TutorialWindow)).is_some_and(|element| element.get_ui_data().is_visible)
-                            {
-                                let url = if code == KeyCode::KeyY {"https://youtu.be/Pl355uSTBLc"} else {"https://slice4d.info"};
-
-                                match opener::open_browser(url)
-                                {
-                                    Err(_) => eprintln!(
-                                        "can't open the browser"
-                                    ),
-                                    _ => {
-                                        window.set_cursor_visible(true);
-                                        window.set_cursor_grab(winit::window::CursorGrabMode::None).unwrap();
-                                    }
-                                };
-                            }
-                        }
-                        _ => {
-                            shared.input.set_keyboard_input(&event);
-                        }
-                    }
-                }
-            },
-
-            WindowEvent::MouseInput {button, state,..} => {
-
-                if let MouseButton::Left = button {
-                    if state.is_pressed() {
-                        window.set_cursor_grab(winit::window::CursorGrabMode::Confined).or_else(
-                            |_| window.set_cursor_grab(winit::window::CursorGrabMode::Locked)
-                        ).unwrap();
-                        window.set_cursor_visible(false);
-                    }
-                }
-
-                engine.shared.input.set_mouse_button_input(&button, &state);
-            },
-            _ => {},
-        }
+        engine.window_event(&event);
     }
 }

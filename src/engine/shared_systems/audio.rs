@@ -33,16 +33,6 @@ pub struct AudioSystem {
 
 impl AudioSystem {
 
-    pub fn increase_sound_volume(&mut self, delta: f32)
-    {
-        self.master_volume = (self.master_volume + delta*0.9).clamp(0.0, 1.0);
-    }
-
-    pub fn decrease_sound_volume(&mut self, delta: f32)
-    {
-        self.master_volume = (self.master_volume - delta*0.9).clamp(0.0, 1.0);
-    }
-
     pub fn set_listener_position_and_look_vector(&mut self, position: Vec4, look: Vec4) {
         if let Some(sound_engine) = self.sound_engine.as_mut()
         {

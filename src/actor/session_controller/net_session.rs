@@ -1,6 +1,7 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
+use crate::actor::hud::{HudPart, HudView};
 // The game-session networking of `SessionController` (moved out of the former `NetSystem`):
 // the connection flow (matchmaking request over WebSocket, then the game server over WebRTC),
 // decoding server messages into actor messages, the connection-status UI and the session (server) time.
@@ -61,10 +62,7 @@ use crate::{
             Reliability,
         },
         shared_systems::EngineSharedSystems,
-        world::ui::{
-            UIElementType,
-            UISystem
-        },
+
         world::{
             messenger::{
                 Command,
@@ -136,7 +134,7 @@ pub struct NetSession {
     state: Option<SessionState>,
     game_server_url: Option<String>,
     session_time: Option<SessionTime>,
-    current_visible_ui_elem: UIElementType,
+    visible_status: Option<HudPart>,
     connection_status_visible: bool,
 }
 
@@ -148,7 +146,7 @@ impl NetSession {
             state: Some(SessionState::WaitingForUsersRequest),
             game_server_url: None,
             session_time: None,
-            current_visible_ui_elem: UIElementType::TitlePressPToPlayOnline,
+            visible_status: None,
             connection_status_visible: false,
         }
     }
@@ -205,6 +203,7 @@ impl NetSession {
     /// Called from `SessionController::tick` every tick.
     pub fn tick(
         &mut self,
+        hud: &crate::actor::hud::ActorHud,
         session_controller_id: ActorID,
         it_is_2d_3d_example: bool,
         world: &mut WorldContext,
@@ -214,11 +213,11 @@ impl NetSession {
 
         let new_state = match state {
             SessionState::WaitingForUsersRequest => {
-                self.handle_waiting_for_user_input(world.ui, shared)
+                self.handle_waiting_for_user_input(&mut hud.view(world.ui.widgets()), shared)
             }
 
             SessionState::ConnectionFailure(timer, reason) => {
-                self.handle_connection_failure(timer, reason, world.messenger, &mut *world.ui)
+                self.handle_connection_failure(timer, reason, world.messenger, &mut hud.view(world.ui.widgets()))
             }
 
             SessionState::ConnectingToMatchmakingServer { connection, request_sent, attempts_left } => {
@@ -227,13 +226,14 @@ impl NetSession {
                     request_sent,
                     attempts_left,
                     it_is_2d_3d_example,
-                    world.ui,
+                    &mut hud.view(world.ui.widgets()),
                     shared,
                 )
             }
 
             SessionState::ConnectingToGameServer { connection, timeout_counter, attempts_left } => {
                 self.handle_connecting_to_game_server(
+                    hud,
                     connection,
                     timeout_counter,
                     attempts_left,
@@ -245,6 +245,7 @@ impl NetSession {
 
             SessionState::ConnectedToGameServer { connection, players_id } => {
                 self.handle_connected_to_game_server(
+                    hud,
                             connection,
                     players_id,
                     it_is_2d_3d_example,
@@ -258,41 +259,37 @@ impl NetSession {
     }
 
 
-    fn hide_current_ui_elem(&mut self, ui_system: &mut UISystem) {
-        *ui_system.get_mut_ui_element(&self.current_visible_ui_elem)
-            .get_ui_data_mut()
-            .get_is_visible_mut() = false;
+    fn set_status_title(&mut self, ui: &mut HudView, title: Option<HudPart>) {
+        if self.visible_status == title {
+            return;
+        }
+        if let Some(previous) = self.visible_status {
+            ui.part(previous).set_visibility(false);
+        }
+        if let Some(next) = title {
+            ui.part(next).set_visibility(true);
+        }
+        self.visible_status = title;
     }
-
-    fn show_ui_elem(&mut self, ui_elem: UIElementType, ui_system: &mut UISystem) {
-        *ui_system.get_mut_ui_element(&ui_elem)
-            .get_ui_data_mut()
-            .get_is_visible_mut() = true;
-
-        self.current_visible_ui_elem = ui_elem;
-    }
-
 
     fn handle_connection_failure(
         &mut self,
         mut timer: u32,
         reason: ConnectionError,
         messenger: &mut Messenger,
-        ui_system: &mut UISystem,
+        ui_system: &mut HudView,
     ) -> SessionState
     {
-        self.hide_current_ui_elem(ui_system);
-
         let ui_elem = match &reason {
-            ConnectionError::WrongVersion(_) => UIElementType::TitleConnectionFailedOldVersion,
-            ConnectionError::NoFreeServers => UIElementType::TitleConnectionFailedServerIsFull,
-            ConnectionError::MatchmakingServerClientProtocolError => UIElementType::TitleConnectionFailedServerError,
-            ConnectionError::ConnectionTimeout => UIElementType::TitleConnectionFailedServerNotFound,
-            ConnectionError::ConnectionLost => UIElementType::TitleConnectionFailedServerNotFound,
-            ConnectionError::ConnectionClosedByServer => UIElementType::TitleConnectionFailedLostConnection,
+            ConnectionError::WrongVersion(_) => HudPart::TitleConnectionFailedOldVersion,
+            ConnectionError::NoFreeServers => HudPart::TitleConnectionFailedServerIsFull,
+            ConnectionError::MatchmakingServerClientProtocolError => HudPart::TitleConnectionFailedServerError,
+            ConnectionError::ConnectionTimeout => HudPart::TitleConnectionFailedServerNotFound,
+            ConnectionError::ConnectionLost => HudPart::TitleConnectionFailedServerNotFound,
+            ConnectionError::ConnectionClosedByServer => HudPart::TitleConnectionFailedLostConnection,
         };
 
-        self.show_ui_elem(ui_elem, ui_system);
+        self.set_status_title(ui_system, Some(ui_elem));
 
         timer -= 1;
 
@@ -319,17 +316,11 @@ impl NetSession {
 
     fn handle_waiting_for_user_input(
         &mut self,
-        ui: &mut UISystem,
+        ui: &mut HudView,
         shared: &mut EngineSharedSystems,
     ) -> SessionState
     {
-        self.hide_current_ui_elem(ui);
-
-        *ui.get_mut_ui_element(&UIElementType::TitlePressPToPlayOnline)
-            .get_ui_data_mut()
-            .get_is_visible_mut() = self.connection_status_visible;
-
-        self.current_visible_ui_elem = UIElementType::TitlePressPToPlayOnline;
+        self.set_status_title(ui, self.connection_status_visible.then_some(HudPart::TitlePressPToPlayOnline));
 
         if shared.input.actions().connect_to_server.is_action_just_pressed()
         {
@@ -352,12 +343,11 @@ impl NetSession {
         mut request_sent: bool,
         attempts_left: u64,
         it_is_2d_3d_example: bool,
-        ui: &mut UISystem,
+        ui: &mut HudView,
         shared: &mut EngineSharedSystems,
     ) -> SessionState
     {
-        self.hide_current_ui_elem(ui);
-        self.show_ui_elem(UIElementType::TitleConnectingToServer, ui);
+        self.set_status_title(ui, Some(HudPart::TitleConnectingToServer));
 
         let connection = match connection {
             Some(connection) => connection,
@@ -454,6 +444,7 @@ impl NetSession {
 
     fn handle_connecting_to_game_server(
         &mut self,
+        hud: &crate::actor::hud::ActorHud,
         connection: Option<ConnectionHandle>,
         mut timeout_counter: u64,
         attempts_left: u64,
@@ -462,8 +453,7 @@ impl NetSession {
         shared: &mut EngineSharedSystems,
     ) -> SessionState
     {
-        self.hide_current_ui_elem(&mut *world.ui);
-        self.show_ui_elem(UIElementType::TitleConnectingToServer, &mut *world.ui);
+        self.set_status_title(&mut hud.view(world.ui.widgets()), Some(HudPart::TitleConnectingToServer));
 
         if timeout_counter > 0 {
             timeout_counter -= 1;
@@ -552,6 +542,7 @@ impl NetSession {
 
     fn handle_connected_to_game_server(
         &mut self,
+        hud: &crate::actor::hud::ActorHud,
         connection: ConnectionHandle,
         mut players_id: Vec<u128>,
         it_is_2d_3d_example: bool,
@@ -559,13 +550,12 @@ impl NetSession {
         shared: &mut EngineSharedSystems,
     ) -> SessionState
     {
-        self.hide_current_ui_elem(&mut *world.ui);
-
-        if players_id.len() > 0 {
-            self.show_ui_elem(UIElementType::TitleConnectedToServer, &mut *world.ui);
+        let title = if players_id.is_empty() {
+            HudPart::TitleConnectedToServerAndWaitingForOthers
         } else {
-            self.show_ui_elem(UIElementType::TitleConnectedToServerAndWaitingForOthers, &mut *world.ui);
-        }
+            HudPart::TitleConnectedToServer
+        };
+        self.set_status_title(&mut hud.view(world.ui.widgets()), Some(title));
 
         // Packets that arrived before a disconnect are processed first; the error comes after them.
         let lost_connection = match shared.net.receive(&connection) {
@@ -1701,3 +1691,59 @@ fn process_message(
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::actor::hud::ActorHud;
+    use fyrox_core::algebra::Vector2;
+    use fyrox_ui::{RenderMode, UserInterface};
+
+    #[test]
+    fn unchanged_network_title_keeps_hud_render_data_clean() {
+        let (mut shared, _) = crate::engine::tests::headless_map();
+        let mut hud = ActorHud::session(&mut shared.resources);
+        let size = Vector2::new(160., 120.);
+        let mut ui = UserInterface::new(size);
+        ui.render_mode = RenderMode::OnChanges;
+        hud.attach(&mut ui, "Match HUD", 1);
+        let mut net = NetSession::new();
+        let update = |ui: &mut UserInterface| {
+            while ui.poll_message_queue().processed_messages != 0 {}
+            ui.update(size, 0., &Default::default());
+            std::mem::take(&mut ui.need_render)
+        };
+        assert!(update(&mut ui));
+        let connected = HudPart::TitleConnectedToServer;
+        let waiting = HudPart::TitleConnectedToServerAndWaitingForOthers;
+        for (title, changed) in [
+            (waiting, true),
+            (waiting, false),
+            (connected, true),
+            (connected, false),
+        ] {
+            net.set_status_title(&mut hud.view(&mut ui), Some(title));
+            assert_eq!(update(&mut ui), changed);
+            assert_eq!(
+                hud.view(&mut ui).part(connected).visibility(),
+                title == connected
+            );
+            assert_eq!(
+                hud.view(&mut ui).part(waiting).visibility(),
+                title == waiting
+            );
+        }
+        for (visible, changed) in [(true, true), (true, false), (false, true), (false, false)] {
+            net.set_connection_status_visible(visible);
+            net.handle_waiting_for_user_input(&mut hud.view(&mut ui), &mut shared);
+            assert_eq!(update(&mut ui), changed);
+            assert_eq!(
+                hud.view(&mut ui)
+                    .part(HudPart::TitlePressPToPlayOnline)
+                    .visibility(),
+                visible
+            );
+            assert!(!hud.view(&mut ui).part(connected).visibility());
+        }
+    }
+}

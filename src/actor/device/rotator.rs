@@ -1,6 +1,7 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
+use crate::actor::hud::HudView;
 
 
 use crate::{
@@ -16,7 +17,7 @@ use crate::{
         shared_systems::input::ActionsFrameState,
         world::physics::PhysicsSystem,
         shared_systems::render::ChildVisualElement,
-        world::ui::UISystem
+
     },
     engine::transform::Transform
 };
@@ -50,7 +51,7 @@ impl Device for RotatorTool {
         _input: &ActionsFrameState,
         _physic_system: &PhysicsSystem,
         _audio_system: &mut AudioSystem,
-        _ui_system: &mut UISystem,
+        _ui_system: &mut HudView,
         _messenger: &mut Messenger,
         _delta: f32,
     ) {}
@@ -62,7 +63,7 @@ impl Device for RotatorTool {
             _input: &ActionsFrameState,
             _physic_system: &PhysicsSystem,
             _audio_system: &mut AudioSystem,
-            _ui_system: &mut UISystem,
+            _ui_system: &mut HudView,
             _messenger: &mut Messenger,
             _delta: f32,
         ) {
@@ -76,7 +77,7 @@ impl Device for RotatorTool {
         _input: &ActionsFrameState,
         _physic_system: &PhysicsSystem,
         _audio_system: &mut AudioSystem,
-        _ui_system: &mut UISystem,
+        _ui_system: &mut HudView,
         _messenger: &mut Messenger,
         _delta: f32,
     ) {}
@@ -87,15 +88,10 @@ impl Device for RotatorTool {
         _player: &mut PlayerInnerState,
         _physic_system: &PhysicsSystem,
         _audio_system: &mut AudioSystem,
-        _ui_system: &mut UISystem,
+        _ui_system: &mut HudView,
         _messenger: &mut Messenger,
         _screen_effects: &mut PlayerScreenEffects,
     ) {
-        // let img = ui_system.get_mut_ui_element(&UIElementType::RotatorDraft);
-
-        // if let UIElement::Image(img) = img {
-        //     img.ui_data.is_visible = false;
-        // }
 
     }
 
@@ -105,14 +101,9 @@ impl Device for RotatorTool {
         _player: &mut PlayerInnerState,
         _physic_system: &PhysicsSystem,
         _audio_system: &mut AudioSystem,
-        _ui_system: &mut UISystem,
+        _ui_system: &mut HudView,
         _messenger: &mut Messenger,
     )
     {
-        // let img = ui_system.get_mut_ui_element(&UIElementType::RotatorDraft);
-
-        // if let UIElement::Image(img) = img {
-        //     img.ui_data.is_visible = true;
-        // }
     }
 }

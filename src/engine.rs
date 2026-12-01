@@ -28,8 +28,6 @@ use self::{
 };
 
 
-/// Output scale steps of the `i`/`O` keys (as before: 5% steps within 0.1..1.0).
-const OUTPUT_SCALE_STEP: f32 = 0.05;
 const MIN_OUTPUT_SCALE: f32 = 0.1;
 const MAX_OUTPUT_SCALE: f32 = 1.0;
 
@@ -46,6 +44,7 @@ pub struct Engine
     resource_system: Arc<ResourceSystem>,
     pub shared: EngineSharedSystems,
     window: Option<Arc<Window>>,
+    window_size: PhysicalSize<u32>,
     quit_requested: bool,
 }
 
@@ -59,6 +58,7 @@ impl Engine
             root_world: None,
             resource_system: loaded.resource_system,
             shared: loaded.shared,
+            window_size: window.as_ref().map_or_else(Default::default, |w| w.inner_size()),
             window,
             quit_requested: false,
         };
@@ -103,8 +103,6 @@ impl Engine
             self.handle_outer_world_message(message);
         }
 
-        self.process_render_hotkeys();
-
         self.shared.post_simulate();
     }
 
@@ -115,8 +113,17 @@ impl Engine
     }
 
 
+    pub fn window_event(&mut self, event: &winit::event::WindowEvent) {
+        self.shared.input.window_event(event, || {
+            self.root_world
+                .as_mut()
+                .is_some_and(|world| world.ui.window_event(event, self.window_size))
+        });
+    }
+
     pub fn on_window_resized(&mut self, size: PhysicalSize<u32>)
     {
+        self.window_size = size;
         if size.width > 0 && size.height > 0
         {
             if let Some(root_world) = &self.root_world
@@ -167,6 +174,50 @@ impl Engine
             {
                 self.quit_requested = true;
             }
+            OuterWorldMessage::CaptureCursor => {
+                if let Some(window) = self.window() {
+                    use winit::window::CursorGrabMode;
+                    match window.set_cursor_grab(CursorGrabMode::Confined)
+                        .or_else(|_| window.set_cursor_grab(CursorGrabMode::Locked))
+                    {
+                        Ok(()) => window.set_cursor_visible(false),
+                        Err(error) => log::warn!("Could not capture cursor: {error}"),
+                    }
+                }
+            }
+            OuterWorldMessage::AdjustOutputScale(delta) => {
+                let settings = &mut self.shared.global_settings;
+                let world = self.root_world.as_ref();
+                let current = world.and_then(World::output_scale).unwrap_or(settings.user.screen_resolution_scale);
+                let scale = (current + delta).clamp(MIN_OUTPUT_SCALE, MAX_OUTPUT_SCALE);
+                settings.user.screen_resolution_scale = scale;
+                if let Some(world) = world { world.set_output_scale(scale); }
+            }
+            OuterWorldMessage::ToggleShadows => {
+                let enabled = &mut self.shared.global_settings.user.shadows_enabled;
+                *enabled = !*enabled;
+            }
+            OuterWorldMessage::AdjustMouseSensitivity(delta) => {
+                let sensitivity = &mut self.shared.global_settings.user.mouse_sensitivity;
+                *sensitivity = (*sensitivity + delta).max(0.0);
+            }
+            OuterWorldMessage::AdjustMasterVolume(delta) => {
+                let audio = &mut self.shared.audio;
+                audio.master_volume = (audio.master_volume + delta).clamp(0.0, 1.0);
+                self.shared.global_settings.user.master_volume = audio.master_volume;
+            }
+            OuterWorldMessage::SaveUserSettings => self.shared.global_settings.save(),
+            OuterWorldMessage::OpenLink(url) => {
+                if let Some(window) = self.window() {
+                    match opener::open_browser(url) {
+                        Ok(()) => {
+                            window.set_cursor_visible(true);
+                            let _ = window.set_cursor_grab(winit::window::CursorGrabMode::None);
+                        }
+                        Err(error) => log::warn!("Could not open browser: {error}"),
+                    }
+                }
+            }
             OuterWorldMessage::ReplaceRootWorld(descriptor) =>
             {
                 self.set_root_world(descriptor);
@@ -179,46 +230,7 @@ impl Engine
     }
 
 
-    /// `i`/`O`: root world output scale, `P`: shadows (input actions; persisted in user settings).
-    fn process_render_hotkeys(&mut self)
-    {
-        let actions = self.shared.input.actions();
 
-        let increase = actions.increase_render_quality.is_action_just_pressed();
-        let decrease = actions.decrease_render_quality.is_action_just_pressed();
-        let toggle_shadows = actions.shadows_toggle.is_action_just_pressed();
-
-        if increase || decrease
-        {
-            if let Some(root_world) = &self.root_world
-            {
-                if let Some(scale) = root_world.output_scale()
-                {
-                    let new_scale = if increase
-                    {
-                        if scale > 0.995 {scale} else {(scale + OUTPUT_SCALE_STEP).clamp(MIN_OUTPUT_SCALE, MAX_OUTPUT_SCALE)}
-                    }
-                    else
-                    {
-                        if scale < 0.105 {scale} else {(scale - OUTPUT_SCALE_STEP).clamp(MIN_OUTPUT_SCALE, MAX_OUTPUT_SCALE)}
-                    };
-
-                    root_world.set_output_scale(new_scale);
-
-                    self.shared.global_settings.user.screen_resolution_scale = new_scale;
-                    self.shared.global_settings.save();
-                }
-            }
-        }
-
-        if toggle_shadows
-        {
-            let user_settings = &mut self.shared.global_settings.user;
-            user_settings.shadows_enabled = !user_settings.shadows_enabled;
-
-            self.shared.global_settings.save();
-        }
-    }
 }
 
 
@@ -293,6 +305,39 @@ pub(crate) mod tests
         let expired = engine.shared.resources.load::<WorldResource>(game_key, Retention::WhileUsed);
         assert_ne!(expired.resource_uuid(), game_uuid);
         assert!(engine.shared.runtime.block_on(expired).is_err());
+    }
+
+    #[test]
+    fn ctf_actor_delivers_settings_and_quit_from_window_input() {
+        use winit::{event::ElementState::*, keyboard::KeyCode::*};
+        let mut engine = Engine::new(loaded_headless_map(), None);
+        let initial_shadows = engine.shared.global_settings.user.shadows_enabled;
+        engine.shared.global_settings.user.screen_resolution_scale = 1.0;
+        engine.shared.global_settings.user.mouse_sensitivity = 0.5;
+        engine.shared.audio.master_volume = 0.5;
+        for (key, state, repeat) in [
+            (KeyI, Pressed, false), (KeyI, Pressed, true), (KeyI, Released, false),
+            (KeyP, Pressed, false), (KeyP, Released, false),
+            (KeyK, Pressed, false), (KeyK, Released, false),
+            (KeyN, Pressed, false), (KeyN, Released, false),
+            (Enter, Pressed, false),
+        ] {
+            engine.shared.input.keyboard_event(key, state, repeat);
+        }
+        engine.tick();
+        let dt = engine.shared.time.prev_frame_duration();
+        let user = &engine.shared.global_settings.user;
+        assert_eq!(user.screen_resolution_scale, 0.95);
+        assert_ne!(user.shadows_enabled, initial_shadows);
+        assert!((user.mouse_sensitivity - (0.5 + 0.8 * dt)).abs() < 0.00001);
+        assert!((user.master_volume - (0.5 - 1.8 * dt)).abs() < 0.00001);
+        assert_eq!(user.master_volume, engine.shared.audio.master_volume);
+        assert!(!engine.quit_requested());
+        engine.shared.input.keyboard_event(Escape, Pressed, false);
+        engine.shared.input.keyboard_event(Escape, Released, false);
+        engine.tick();
+        assert!(engine.quit_requested());
+        assert_ne!(engine.shared.global_settings.user.shadows_enabled, initial_shadows);
     }
 
     #[test]

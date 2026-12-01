@@ -2,7 +2,6 @@
 // Copyright (C) 2023-2026  Timofei Molokov
 
 use std::{
-    collections::HashMap,
     sync::{
         atomic::{AtomicU32, AtomicU64, Ordering},
         mpsc, Arc, Weak,
@@ -21,7 +20,8 @@ use super::{
     gpu_context::GpuContext,
     passes::{blit, texture_view, WorldPlan},
     presentation::Presentation,
-    ui_renderer::UIRenderer,
+
+    fyrox_hud::HudPipeline,
 };
 
 /// Accepted range of the `target_render_frame_rate` user setting; values outside are clamped.
@@ -41,30 +41,37 @@ pub struct WorldTextureId {
     order: u64,
 }
 
-impl WorldTextureId {
-    pub(crate) fn renders_before(self, consumer: Self) -> bool {
-        self.scheduler == consumer.scheduler && self.order > consumer.order
-    }
-}
 
 static NEXT_SCHEDULER: AtomicU64 = AtomicU64::new(1);
 
-/// The part of a world's render state shared between the world (main thread) and its slot in the
-/// render loop. Atomics only: the main thread stores, the render thread loads each frame.
-/// `Relaxed` is enough: each value is standalone, and resolution + scale are packed into one atomic,
-/// so the render thread always sees a consistent pair.
+/// The generation and actual pixel extent of a world image submitted on the render queue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WorldOutputInfo {
+    pub generation: u64,
+    pub size: UVec2,
+}
+
+/// The world sets its render cadence and output request. The render thread publishes the
+/// actual size and generation together after submitting the first draw into a new target.
 pub struct WorldRenderShared {
+    pub(crate) output_image:fyrox_ui::texture::TextureResource,
     /// 0 = paused, 1 = every render frame, N = every Nth render frame.
     render_rate: AtomicU32,
     /// width u16 | height u16 | scale f32 bits.
     output: AtomicU64,
+    pub(crate) hud: super::fyrox_hud::HudMailbox,
+    submitted_output: fyrox_core::parking_lot::Mutex<Option<WorldOutputInfo>>,
 }
 
 impl WorldRenderShared {
     pub fn new(config: &WorldRenderConfig) -> Self {
+        use fyrox_ui::texture::TextureResourceExtension;
         WorldRenderShared {
+            output_image:fyrox_ui::texture::TextureResource::new_render_target(0, 0),
             render_rate: AtomicU32::new(config.render_rate),
             output: AtomicU64::new(pack_output(config.resolution, config.scale)),
+            submitted_output: Default::default(),
+            hud: Default::default(),
         }
     }
 
@@ -83,6 +90,10 @@ impl WorldRenderShared {
 
     pub fn output(&self) -> (UVec2, f32) {
         unpack_output(self.packed_output())
+    }
+
+    pub fn submitted_output(&self) -> Option<WorldOutputInfo> {
+        *self.submitted_output.lock()
     }
 
     pub fn set_output(&self, resolution: UVec2, scale: f32) {
@@ -113,8 +124,8 @@ struct WorldSlot {
     shared: Weak<WorldRenderShared>,
     plan: Option<Arc<WorldPlan>>,
     targets: Option<WorldTargets>,
-    ui_bindings: HashMap<usize, (u64, wgpu::BindGroup)>,
     frame_counter: u32,
+    hud: super::fyrox_hud::WorldHudRenderer,
 }
 
 struct WorldTargets {
@@ -126,19 +137,18 @@ struct WorldTargets {
     scene: Option<(wgpu::TextureView, wgpu::BindGroup)>,
 }
 
+/// Extents of the finished output (also the HUD viewport) and the 3D scene.
+pub(crate) fn target_sizes(resolution: UVec2, scale: f32, upscale: bool, limit: u32) -> (UVec2, UVec2) {
+    let resolution = resolution.min(UVec2::splat(limit)).max(UVec2::ONE);
+    let scaled = (resolution.as_vec2() * scale.clamp(0.0, 1.0)).as_uvec2().max(UVec2::ONE);
+    (if upscale { resolution } else { scaled }, scaled)
+}
+
 impl WorldTargets {
     fn new(gpu: &GpuContext, packed: u64, upscale: bool, generation: u64) -> Self {
         let (resolution, scale) = unpack_output(packed);
-        let limit = UVec2::splat(gpu.device.limits().max_texture_dimension_2d);
-        let resolution = resolution.min(limit);
-        let scaled = (resolution.as_vec2() * scale.clamp(0.0, 1.0))
-            .as_uvec2()
-            .max(UVec2::ONE);
-        let output = texture_view(
-            gpu,
-            if upscale { resolution } else { scaled },
-            "finished world",
-        );
+        let (output_size, scaled) = target_sizes(resolution, scale, upscale, gpu.device.limits().max_texture_dimension_2d);
+        let output = texture_view(gpu, output_size, "finished world");
         let sampled = gpu.create_upscale_bind_group(&output);
         let scene = upscale.then(|| {
             let view = texture_view(gpu, scaled, "scaled scene");
@@ -199,7 +209,6 @@ pub struct RenderScheduler {
     render_thread: Option<JoinHandle<()>>,
     scheduler_id: u64,
     next_texture_id: u64,
-    pub(crate) ui_renderer: Arc<UIRenderer>,
 }
 
 impl RenderScheduler {
@@ -227,7 +236,6 @@ impl RenderScheduler {
         let min_frame_duration = Duration::from_secs_f64(1.0 / clamped_frame_rate as f64);
 
         let surface_config = &presentation.config;
-        let ui_renderer = Arc::new(UIRenderer::new(gpu));
         let upscale_pipeline = create_upscale_pipeline(gpu, gpu.output_format, "fs_main");
         let present_pipeline = create_upscale_pipeline(gpu, surface_config.format, "fs_present");
         let splash_pipeline = create_upscale_pipeline(gpu, surface_config.format, "fs_main");
@@ -248,9 +256,10 @@ impl RenderScheduler {
             upscale_pipeline,
             present_pipeline,
             splash_pipeline,
-            ui_renderer: ui_renderer.clone(),
+            hud_pipeline: HudPipeline::new(gpu),
             splash: None,
             slots: Vec::new(),
+            new_outputs: Vec::new(),
             presented: None,
             min_frame_duration,
             next_frame_deadline: None,
@@ -294,7 +303,6 @@ impl RenderScheduler {
             render_thread: Some(render_thread),
             scheduler_id: NEXT_SCHEDULER.fetch_add(1, Ordering::Relaxed),
             next_texture_id: 1,
-            ui_renderer,
         }
     }
 
@@ -318,8 +326,8 @@ impl RenderScheduler {
                 shared: Arc::downgrade(shared),
                 plan: None,
                 targets: None,
-                ui_bindings: HashMap::new(),
                 frame_counter: 0,
+                hud: Default::default(),
             }));
 
         id
@@ -357,11 +365,12 @@ struct RenderLoop {
     upscale_pipeline: wgpu::RenderPipeline,
     present_pipeline: wgpu::RenderPipeline,
     splash_pipeline: wgpu::RenderPipeline,
-    ui_renderer: Arc<UIRenderer>,
+    hud_pipeline: HudPipeline,
     splash: Option<wgpu::BindGroup>,
     /// In registration order. Rendered in reverse: a nested world is always registered after the
     /// world whose actor created it, so children are rendered before their parents.
     slots: Vec<WorldSlot>,
+    new_outputs: Vec<(Arc<WorldRenderShared>, WorldOutputInfo)>,
     presented: Option<WorldTextureId>,
     /// The period of the target render frame rate (a user setting), set at creation.
     min_frame_duration: Duration,
@@ -423,7 +432,6 @@ impl RenderLoop {
                 Ok(RenderLoopMessage::Publish(id, plan)) => {
                     if let Some(slot) = self.slots.iter_mut().find(|slot| slot.id == id) {
                         slot.plan = Some(plan);
-                        slot.ui_bindings.clear();
                     }
                 }
                 Ok(RenderLoopMessage::PresentWorld(id)) => {
@@ -475,13 +483,7 @@ impl RenderLoop {
         }
 
         // Remove the slots of dropped worlds even while the window is hidden.
-        let count = self.slots.len();
         self.slots.retain(|slot| slot.shared.strong_count() > 0);
-        if self.slots.len() != count {
-            for slot in &mut self.slots {
-                slot.ui_bindings.clear();
-            }
-        }
 
         let Some(output) = self.presentation.acquire(&self.gpu.device, &self.proxy)? else {
             if now >= self.next_upload_flush {
@@ -513,12 +515,17 @@ impl RenderLoop {
                 label: Some("render scheduler frame encoder"),
             });
 
+        // ResourceManager evicts unused CPU assets on simulation ticks.
+        if self.total_frames_count % 120 == 0 {
+            self.hud_pipeline.release_unused();
+        }
         encode_worlds(
             &mut self.slots,
             &self.gpu,
-            &self.ui_renderer,
+            &mut self.hud_pipeline,
             &self.upscale_pipeline,
             &mut encoder,
+            &mut self.new_outputs,
         );
 
         let presented = self
@@ -544,6 +551,7 @@ impl RenderLoop {
         }
 
         self.gpu.queue.submit(std::iter::once(encoder.finish()));
+        publish_submitted_outputs(&mut self.new_outputs);
 
         self.window.pre_present_notify();
 
@@ -557,9 +565,10 @@ impl RenderLoop {
 fn encode_worlds(
     slots: &mut [WorldSlot],
     gpu: &GpuContext,
-    ui: &UIRenderer,
+    hud_pipeline: &mut HudPipeline,
     upscale: &wgpu::RenderPipeline,
     encoder: &mut wgpu::CommandEncoder,
+    new_outputs: &mut Vec<(Arc<WorldRenderShared>, WorldOutputInfo)>,
 ) {
     for index in (0..slots.len()).rev() {
         let (before, children) = slots.split_at_mut(index + 1);
@@ -583,7 +592,11 @@ fn encode_worlds(
             .is_none_or(|t| t.packed != packed || t.upscale != plan.upscale)
         {
             let generation = slot.targets.as_ref().map_or(1, |t| t.generation + 1);
-            slot.targets = Some(WorldTargets::new(gpu, packed, plan.upscale, generation));
+            let targets = WorldTargets::new(gpu, packed, plan.upscale, generation);
+            let tex = targets.output.texture();
+            let size = UVec2::new(tex.width(), tex.height());
+            new_outputs.push((shared.clone(), WorldOutputInfo { generation, size }));
+            slot.targets = Some(targets);
         }
         let targets = slot.targets.as_ref().unwrap();
         for texture in &plan.textures {
@@ -595,21 +608,41 @@ fn encode_worlds(
         } else {
             plan.scene.encode(gpu, encoder, &targets.output);
         }
-        ui.encode(
-            &gpu.device,
+        slot.hud.encode(
+            gpu,
+            hud_pipeline,
+            &shared.hud,
             encoder,
             &targets.output,
-            &plan.ui,
-            &mut slot.ui_bindings,
-            |id| {
-                let targets = children
+            |key| {
+                if let Some(image) = plan
+                    .textures
                     .iter()
-                    .find(|child| child.id == id)?
-                    .targets
-                    .as_ref()?;
-                Some((targets.generation, &targets.output))
+                    .find(|texture| texture.image.key() == key)
+                {
+                    return Some((&image.view, false));
+                }
+                let child = children.iter().find(|child| {
+                    child
+                        .shared
+                        .upgrade()
+                        .is_some_and(|s| s.output_image.key() == key)
+                })?;
+                Some((&child.targets.as_ref()?.output, true))
             },
         );
+    }
+}
+
+fn publish_submitted_outputs(outputs: &mut Vec<(Arc<WorldRenderShared>, WorldOutputInfo)>) {
+    for (world, info) in outputs.drain(..) {
+        use fyrox_ui::texture::{TextureResource, TextureResourceExtension};
+        let mut submitted = world.submitted_output.lock();
+        if submitted.is_none_or(|old| old.size != info.size) {
+            let sized = TextureResource::new_render_target(info.size.x, info.size.y);
+            *world.output_image.data_ref() = sized.data_ref().clone();
+        }
+        *submitted = Some(info);
     }
 }
 

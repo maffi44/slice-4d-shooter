@@ -1,6 +1,7 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
+use crate::actor::hud::HudView;
 
 
 pub mod holegun;
@@ -14,7 +15,7 @@ use crate::{
         main_player::player_inner_state::PlayerInnerState,
         ActorID,
     }, engine::{
-        shared_systems::audio::AudioSystem, world::messenger::Messenger, shared_systems::input::ActionsFrameState, world::physics::PhysicsSystem, shared_systems::render::ChildVisualElement, world::ui::UISystem
+        shared_systems::audio::AudioSystem, world::messenger::Messenger, shared_systems::input::ActionsFrameState, world::physics::PhysicsSystem, shared_systems::render::ChildVisualElement
     }, engine::transform::Transform
 };
 
@@ -44,7 +45,7 @@ impl Device for EmptyHand {
             _input: &ActionsFrameState,
             _physic_system: &PhysicsSystem,
             _audio_system: &mut AudioSystem,
-            _ui_system: &mut UISystem,
+            _ui_system: &mut HudView,
             _messenger: &mut Messenger,
             _delta: f32,
     ) {
@@ -72,7 +73,7 @@ pub trait Device {
         input: &ActionsFrameState,
         physic_system: &PhysicsSystem,
         audio_system: &mut AudioSystem,
-        ui_system: &mut UISystem,
+        ui_system: &mut HudView,
         messenger: &mut Messenger,
         delta: f32,
     );
@@ -89,7 +90,7 @@ pub trait Device {
         _player: &mut PlayerInnerState,
         _physic_system: &PhysicsSystem,
         _audio_system: &mut AudioSystem,
-        _ui_system: &mut UISystem,
+        _ui_system: &mut HudView,
         _messenger: &mut Messenger,
         _screen_effects: &mut PlayerScreenEffects,
     ) {}
@@ -100,7 +101,7 @@ pub trait Device {
         _player: &mut PlayerInnerState,
         _physic_system: &PhysicsSystem,
         _audio_system: &mut AudioSystem,
-        _ui_system: &mut UISystem,
+        _ui_system: &mut HudView,
         _messenger: &mut Messenger,
     ) {}
 
@@ -111,7 +112,7 @@ pub trait Device {
         _input: &ActionsFrameState,
         _physic_system: &PhysicsSystem,
         _audio_system: &mut AudioSystem,
-        _ui_system: &mut UISystem,
+        _ui_system: &mut HudView,
         _messenger: &mut Messenger,
         _delta: f32,
     ) {}
@@ -123,7 +124,7 @@ fn process_while_deactive(
         _input: &ActionsFrameState,
         _physic_system: &PhysicsSystem,
         _audio_system: &mut AudioSystem,
-        _ui_system: &mut UISystem,
+        _ui_system: &mut HudView,
         _messenger: &mut Messenger,
         _delta: f32,
     ) {}

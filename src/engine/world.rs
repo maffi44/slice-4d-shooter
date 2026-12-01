@@ -84,13 +84,35 @@ pub struct WorldContext<'a>
 }
 
 
+impl WorldContext<'_> {
+    /// The actor can always bind the image. Only rendered worlds schedule a producer.
+    pub fn create_dynamic_texture(
+        &mut self,
+        resources: &mut crate::engine::shared_systems::resources::ResourceLoader,
+        kind: render::DynamicTextureType,
+        size: UVec2,
+    ) -> render::DynamicTexture {
+        match self.render.as_deref_mut() {
+            Some(render) => render.create_dynamic_texture(resources, kind, size),
+            None => render::DynamicTexture::headless(size),
+        }
+    }
+}
+
 /// Requests from a world to its owner: the Engine for the root world, the owner actor for a nested world.
 /// The receiver decides what to do.
 pub enum OuterWorldMessage
 {
     /// Close the application. Root: the engine exits. Nested: the owner may forward it outward.
-    #[allow(dead_code)] // nested-world API (issues/programming/engine-refactoring-world-isolation/), not used by the game yet
     QuitApplication,
+    CaptureCursor,
+    AdjustOutputScale(f32),
+    ToggleShadows,
+    AdjustMouseSensitivity(f32),
+    AdjustMasterVolume(f32),
+    SaveUserSettings,
+    /// Open an actor-selected link in the graphical host.
+    OpenLink(&'static str),
     /// Replace the root world with a prepared one. Root: the engine does it.
     /// Nested: the owner may forward it to its own world's outer mailbox.
     ReplaceRootWorld(Arc<WorldDescriptor>),
@@ -136,7 +158,7 @@ impl World
             messenger: Messenger::new(),
             physics,
             time: WorldTimeSystem::new(),
-            ui: UISystem { owner: render.as_ref().map(WorldRenderSystem::texture_id), ..Default::default() },
+            ui: UISystem::new(render.is_some()),
             render,
         };
 
@@ -145,7 +167,8 @@ impl World
         world.messenger.start_world(&mut world.actors, &world.physics, &world.time, &mut world.render, &mut world.ui, shared);
         world.messenger.process_messages(&mut world.actors, &world.physics, &world.time, &mut world.render, &mut world.ui, shared);
 
-        if let Some(render) = &mut world.render { render.update(&world.actors, &mut world.ui, shared); }
+        world.ui.update_widgets(world.render.as_mut(), 0.0);
+        if let Some(render) = &mut world.render { render.update(&world.actors, shared); }
         world
     }
 
@@ -154,6 +177,7 @@ impl World
     pub fn simulate(&mut self, shared: &mut EngineSharedSystems)
     {
         self.time.begin_simulate(&shared.time);
+        self.ui.dispatch();
 
         {
             let mut world = WorldContext {
@@ -177,9 +201,10 @@ impl World
 
         self.messenger.process_messages(&mut self.actors, &self.physics, &self.time, &mut self.render, &mut self.ui, shared);
 
+        self.ui.update_widgets(self.render.as_mut(), self.time.delta());
         if let Some(render) = &mut self.render
         {
-            render.update(&self.actors, &mut self.ui, shared);
+            render.update(&self.actors, shared);
         }
     }
 
@@ -189,6 +214,17 @@ impl World
     pub fn output_texture_id(&self) -> Option<WorldTextureId>
     {
         self.render.as_ref().map(|render| render.texture_id())
+    }
+
+    #[allow(dead_code)] // World owners can put a nested view in any Fyrox image.
+    pub fn output_image(&self) -> Option<fyrox_ui::texture::TextureResource> {
+        self.render.as_ref().map(WorldRenderSystem::output_image)
+    }
+
+    /// Extent and generation of the last submitted image, including across a paused resize.
+    #[allow(dead_code)] // Nested-world gameplay API, exercised by the offscreen regression.
+    pub fn output_info(&self) -> Option<crate::engine::shared_systems::render::WorldOutputInfo> {
+        self.render.as_ref()?.output_info()
     }
 
     #[allow(dead_code)] // nested-world API (issues/programming/engine-refactoring-world-isolation/), not used by the game yet
@@ -278,3 +314,116 @@ impl World
 
 
 use crate::engine::shared_systems::render::WorldTextureId;
+
+#[cfg(test)]
+mod hud_tests {
+    use super::*;
+    use fyrox_ui::image::Image;
+    use winit::{event::ElementState, keyboard::KeyCode};
+
+    #[test]
+    fn headless_player_owns_scanner_score_and_tutorial_subtrees() {
+        let (mut shared, descriptor) = crate::engine::tests::headless_map();
+        let mut world = descriptor.give_me_world(WorldConfig { render: None }, &mut shared);
+        let ui = world.ui.widgets();
+        let (root, _) = ui
+            .nodes()
+            .pair_iter()
+            .find(|(_, node)| node.name() == "Tutorial")
+            .unwrap();
+        let panel = ui[root].children()[0];
+        let image = ui[panel].children()[0];
+        assert_eq!(ui[image].parent(), panel);
+        assert_eq!(ui[panel].parent(), root);
+        assert!(!ui[image].is_globally_visible());
+        let texture = ui[image].cast::<Image>().unwrap().texture.as_ref().unwrap();
+        assert!(texture.clone().into_untyped().is_unloaded());
+        assert_eq!(
+            texture.key(),
+            shared
+                .resources
+                .hud_texture(crate::embedded_asset!("textures/tutorial_window.png"))
+                .key()
+        );
+        assert!(ui.default_font.clone().into_untyped().is_unloaded());
+
+        let named = |name: &str| {
+            ui.nodes()
+                .pair_iter()
+                .find(|(_, n)| n.name() == name)
+                .unwrap()
+                .0
+        };
+        let left_red = named("LeftScannerDisplayRed");
+        let left_blue = named("LeftScannerDisplayBlue");
+        let right = named("RightScannerDisplayRed");
+        let score = named("ThirdScoreMarkRed");
+        let session = named("Match HUD");
+        let source = |node: fyrox_core::pool::Handle<fyrox_ui::UiNode>| {
+            ui[node]
+                .cast::<crate::actor::hud::HudSprite>()
+                .unwrap()
+                .image()
+                .unwrap()
+        };
+        assert_eq!(source(left_red).key(), source(left_blue).key());
+        assert_ne!(source(left_red).key(), source(right).key());
+        assert_eq!(ui[left_red].parent(), named("ScannerFrame"));
+        assert!(matches!(
+            source(left_red).data_ref().kind(),
+            fyrox_ui::texture::TextureKind::Rectangle {
+                width: 256,
+                height: 256
+            }
+        ));
+        assert!(source(left_red).data_ref().data().is_empty());
+        assert!(ui[score].visibility());
+        world.messenger.send_direct_message(
+            world.actors.main_actor_id(),
+            crate::actor::Message {
+                from: OUTER_WORLD_SENDER_ID,
+                remote_sender: false,
+                message: crate::actor::MessageType::SpecificActorMessage(
+                    crate::actor::SpecificActorMessage::HudScore(2, 0),
+                ),
+            },
+        );
+        shared
+            .input
+            .keyboard_event(KeyCode::KeyT, ElementState::Pressed, false);
+        shared.input.update_frame_actions();
+        world.simulate(&mut shared);
+        let ui = world.ui.widgets();
+        assert!(!ui[score].visibility());
+        assert!(ui[root].visibility());
+        assert!(ui[image].is_globally_visible());
+        assert!(ui.measured_bounds(image).is_none());
+        assert!(ui.drawing_context.render_data.command_buffer.is_empty());
+        assert!(world.output_info().is_none());
+
+        shared.input.reset_input();
+        shared
+            .input
+            .keyboard_event(KeyCode::KeyH, ElementState::Pressed, false);
+        shared
+            .input
+            .keyboard_event(KeyCode::KeyH, ElementState::Released, false);
+        shared.input.update_frame_actions();
+        world.simulate(&mut shared);
+        assert!(world
+            .take_outer_world_messages()
+            .any(|message| matches!(message, OuterWorldMessage::OpenLink("https://slice4d.info"))));
+
+        world.messenger.send_command(messenger::Command {
+            sender: OUTER_WORLD_SENDER_ID,
+            command_type: messenger::CommandType::RemoveActor(world.actors.main_actor_id()),
+        });
+        shared.input.reset_input();
+        shared.input.update_frame_actions();
+        world.simulate(&mut shared);
+        assert!(world.ui.widgets().nodes().is_valid_handle(session));
+        for handle in [root, panel, image, left_red, left_blue, right, score] {
+            assert!(!world.ui.widgets().nodes().is_valid_handle(handle));
+        }
+    }
+}

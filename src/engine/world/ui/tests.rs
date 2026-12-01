@@ -1,0 +1,304 @@
+// Slice 4D Shooter - the first multiplayer shooter set in 4D space
+// Copyright (C) 2023-2026  Timofei Molokov
+
+use fyrox_core::{
+    algebra::Vector2, reflect::prelude::*, type_traits::prelude::*, visitor::prelude::*,
+};
+use fyrox_ui::{
+    canvas::CanvasBuilder,
+    image::ImageBuilder,
+    message::UiMessage,
+    widget::{Widget, WidgetBuilder, WidgetMessage},
+    Control, RcUiNodeHandle, UiNode, UserInterface,
+};
+
+#[derive(Clone, Debug, Visit, Reflect, ComponentProvider, TypeUuidProvider)]
+#[type_uuid(id = "941f9f0c-1945-443a-8086-378e124ff4c8")]
+#[reflect(derived_type = "UiNode")]
+struct Probe {
+    widget: Widget,
+    updates: usize,
+    changes: Vec<bool>,
+}
+fyrox_ui::define_widget_deref!(Probe);
+
+impl Control for Probe {
+    fn update(&mut self, _: f32, _: &mut UserInterface) {
+        self.updates += 1;
+    }
+    fn handle_routed_message(&mut self, ui: &mut UserInterface, message: &mut UiMessage) {
+        self.widget.handle_routed_message(ui, message);
+        if message.direction() == fyrox_ui::message::MessageDirection::ToWidget {
+            if let Some(WidgetMessage::Visibility(visible)) = message.data() {
+                self.changes.push(*visible);
+            }
+        }
+    }
+}
+
+#[test]
+fn both_interfaces_dispatch_changes_update_controls_and_retire_handles() {
+    let size = Vector2::new(320.0, 200.0);
+    for (mut ui, graphical) in [
+        (UserInterface::new_headless(), false),
+        (UserInterface::new(size), true),
+    ] {
+        let size = if graphical { size } else { Vector2::zeros() };
+        let ctx = &mut ui.build_ctx();
+        let image =
+            ImageBuilder::new(WidgetBuilder::new().with_width(20.0).with_height(10.0)).build(ctx);
+        let higher = CanvasBuilder::new(WidgetBuilder::new()).build(ctx);
+        let widget = WidgetBuilder::new()
+            .with_need_update(true)
+            .with_children([higher.to_base::<UiNode>(), image.to_base::<UiNode>()])
+            .build(ctx);
+        let probe = ctx.add(Probe {
+            widget,
+            changes: Vec::new(),
+            updates: 0,
+        });
+        let owner = RcUiNodeHandle::new(probe, ui.sender());
+        ui.send(image, WidgetMessage::ZIndex(1));
+        ui.send(higher, WidgetMessage::ZIndex(2));
+        ui.send(image, WidgetMessage::Visibility(false));
+        ui.send(image, WidgetMessage::Visibility(true));
+        while ui.poll_message_queue().processed_messages != 0 {}
+        ui.update(size, 0.0, &Default::default());
+        assert_eq!(
+            ui[probe].children(),
+            &[image.to_base::<UiNode>(), higher.to_base::<UiNode>()]
+        );
+        assert_eq!(ui[probe].changes, [false, true]);
+        assert_eq!(ui[probe].updates, 1);
+        assert_eq!(
+            ui.measured_bounds(image.to_base::<UiNode>()).is_some(),
+            graphical
+        );
+        assert_eq!(
+            !ui.drawing_context.render_data.command_buffer.is_empty(),
+            graphical
+        );
+        drop(owner);
+        while ui.poll_message_queue().processed_messages != 0 {}
+        assert!(!ui.nodes().is_valid_handle(image.to_base::<UiNode>()));
+    }
+}
+
+#[test]
+fn scaled_window_input_delivers_button_click_and_releases_focus() {
+    use fyrox_ui::{
+        button::{ButtonBuilder, ButtonMessage},
+        popup::{PopupBuilder, PopupMessage},
+    };
+    use winit::{
+        dpi::{PhysicalPosition, PhysicalSize},
+        event::{DeviceId, ElementState, MouseButton, WindowEvent},
+    };
+    let mut system = super::UISystem::new(true);
+    let ui = system.widgets();
+    let button = ButtonBuilder::new(
+        WidgetBuilder::new()
+            .with_width(20.)
+            .with_height(16.)
+            .with_desired_position(Vector2::new(10., 8.)),
+    )
+    .build(&mut ui.build_ctx());
+    let popup = PopupBuilder::new(WidgetBuilder::new().with_width(8.).with_height(8.))
+        .build(&mut ui.build_ctx());
+    ui.send(popup, PopupMessage::Open);
+    while ui.poll_message_queue().processed_messages != 0 {}
+    ui.update(Vector2::new(80., 60.), 0., &Default::default());
+    assert!(*ui[popup].is_open);
+    let device_id = DeviceId::dummy();
+    let size = PhysicalSize::new(160, 120);
+    let mouse = |state| WindowEvent::MouseInput {
+        device_id,
+        button: MouseButton::Left,
+        state,
+    };
+    let cursor = |x, y| WindowEvent::CursorMoved {
+        device_id,
+        position: PhysicalPosition::new(x, y),
+    };
+    let mut gameplay = crate::engine::shared_systems::input::InputSystem::new();
+    let mut route = |event: WindowEvent, system: &mut super::UISystem| {
+        gameplay.window_event(&event, || system.window_event(&event, size));
+        system.dispatch();
+    };
+    let clicked = |system: &super::UISystem| {
+        system
+            .events()
+            .iter()
+            .filter(|m| {
+                m.destination() == button.to_base::<UiNode>()
+                    && matches!(m.data(), Some(ButtonMessage::Click))
+            })
+            .count()
+    };
+
+    route(cursor(120., 90.), &mut system);
+    route(mouse(ElementState::Pressed), &mut system);
+    assert!(!*system.widgets()[popup].is_open);
+    route(cursor(40., 32.), &mut system);
+    route(mouse(ElementState::Released), &mut system);
+    assert_eq!(clicked(&system), 0);
+    route(mouse(ElementState::Pressed), &mut system);
+    route(mouse(ElementState::Released), &mut system);
+    assert_eq!(clicked(&system), 1);
+    route(mouse(ElementState::Pressed), &mut system);
+    route(WindowEvent::Focused(false), &mut system);
+    route(cursor(40., 32.), &mut system);
+    // A late release from before focus loss has no owner.
+    route(mouse(ElementState::Released), &mut system);
+    assert_eq!(clicked(&system), 1);
+    assert_eq!(gameplay.window_buttons().len(), 2);
+    gameplay.update_frame_actions();
+    assert!(!gameplay.actions().first_mouse.is_action_pressed());
+    let ui = system.widgets();
+    assert_eq!(ui.keyboard_focus(), ui.root());
+    assert!(ui.captured_node().is_none());
+}
+
+#[test]
+fn textbox_edits_preserve_character_order_and_caret_in_both_modes() {
+    use fyrox_ui::{
+        formatted_text::WrapMode,
+        message::{KeyCode, KeyboardModifiers, OsEvent},
+        text_box::TextBoxBuilder,
+    };
+    let size = Vector2::new(200., 80.);
+    for (mut ui, headless) in [
+        (UserInterface::new(size), false),
+        (UserInterface::new_headless(), true),
+    ] {
+        for wrap in [WrapMode::NoWrap, WrapMode::Letter, WrapMode::Word] {
+            let field =
+                TextBoxBuilder::new(WidgetBuilder::new().with_width(size.x).with_height(size.y))
+                    .with_wrap(wrap)
+                    .with_multiline(true)
+                    .build(&mut ui.build_ctx());
+            ui.update(size, 0., &Default::default());
+            let send = |ui: &mut UserInterface, message| {
+                ui.send(field, message);
+                while ui.poll_message_queue().processed_messages != 0 {}
+            };
+            send(&mut ui, WidgetMessage::Text("abc".into()));
+            assert_eq!(ui[field].text(), "abc");
+            send(&mut ui, WidgetMessage::KeyDown(KeyCode::ArrowLeft));
+            send(&mut ui, WidgetMessage::Text("ёж".into()));
+            assert_eq!(ui[field].text(), "abёжc");
+            ui.process_os_event(&OsEvent::KeyboardModifiers(KeyboardModifiers {
+                shift: true,
+                ..Default::default()
+            }));
+            send(&mut ui, WidgetMessage::KeyDown(KeyCode::ArrowLeft));
+            ui.process_os_event(&OsEvent::KeyboardModifiers(Default::default()));
+            send(&mut ui, WidgetMessage::Text("λ".into()));
+            assert_eq!(ui[field].text(), "abёλc");
+            send(&mut ui, WidgetMessage::KeyDown(KeyCode::Backspace));
+            send(&mut ui, WidgetMessage::KeyDown(KeyCode::Enter));
+            send(&mut ui, WidgetMessage::Text("猫".into()));
+            assert_eq!(ui[field].text(), "abё\n猫c");
+            assert_eq!(
+                ui[field].position_to_char_index_unclamped(*ui[field].caret_position),
+                Some(5)
+            );
+            for _ in 0..2 {
+                send(&mut ui, WidgetMessage::KeyDown(KeyCode::ArrowLeft));
+            }
+            assert_eq!(
+                ui[field].position_to_char_index_unclamped(*ui[field].caret_position),
+                Some(3)
+            );
+            send(&mut ui, WidgetMessage::KeyDown(KeyCode::ArrowRight));
+            send(&mut ui, WidgetMessage::KeyDown(KeyCode::Backspace));
+            assert_eq!(ui[field].text(), "abё猫c");
+            send(&mut ui, WidgetMessage::KeyDown(KeyCode::End));
+            for _ in 0..5 {
+                send(&mut ui, WidgetMessage::KeyDown(KeyCode::Backspace));
+            }
+            assert!(ui[field].text().is_empty());
+        }
+        assert_eq!(
+            ui.default_font.clone().into_untyped().is_unloaded(),
+            headless
+        );
+    }
+}
+
+#[test]
+fn cached_image_commands_follow_inherited_opacity() {
+    let size = Vector2::new(80., 60.);
+    let mut ui = UserInterface::new(size);
+    ui.render_mode = fyrox_ui::RenderMode::OnChanges;
+    let ctx = &mut ui.build_ctx();
+    let image = ImageBuilder::new(WidgetBuilder::new().with_width(12.).with_height(12.)).build(ctx);
+    let inner = CanvasBuilder::new(WidgetBuilder::new().with_child(image)).build(ctx);
+    let panel = CanvasBuilder::new(WidgetBuilder::new().with_child(inner)).build(ctx);
+    let opacity = |ui: &mut UserInterface| {
+        while ui.poll_message_queue().processed_messages != 0 {}
+        ui.update(size, 0., &Default::default());
+        ui[image]
+            .render_data_set
+            .borrow()
+            .draw_result
+            .command_buffer[0]
+            .opacity
+    };
+    assert_eq!(opacity(&mut ui), 1.);
+    ui.send(panel, WidgetMessage::Opacity(Some(0.25)));
+    assert_eq!(opacity(&mut ui), 0.25);
+    ui[inner].set_opacity(Some(0.75));
+    assert_eq!(opacity(&mut ui), 0.75);
+    ui[panel].set_opacity(None);
+    assert_eq!(opacity(&mut ui), 0.75);
+    ui[panel].set_enabled(false);
+    assert_eq!(opacity(&mut ui), 0.4);
+    ui[panel].set_enabled(true);
+    ui[inner].set_opacity(None);
+    assert_eq!(opacity(&mut ui), 1.);
+}
+
+#[test]
+fn losing_focus_removes_drag_preview_and_its_children() {
+    use fyrox_ui::message::{ButtonState, MouseButton, OsEvent};
+    let size = Vector2::new(80., 60.);
+    let mut ui = UserInterface::new(size);
+    let ctx = &mut ui.build_ctx();
+    let child = ImageBuilder::new(WidgetBuilder::new().with_width(8.).with_height(8.)).build(ctx);
+    let source = ImageBuilder::new(
+        WidgetBuilder::new()
+            .with_width(40.)
+            .with_height(30.)
+            .with_allow_drag(true)
+            .with_child(child),
+    )
+    .build(ctx);
+    ui.update(size, 0., &Default::default());
+    let initial = ui.nodes().pair_iter().count();
+    ui.process_os_event(&OsEvent::CursorMoved {
+        position: Vector2::new(4., 4.),
+    });
+    ui.process_os_event(&OsEvent::MouseInput {
+        button: MouseButton::Left,
+        state: ButtonState::Pressed,
+    });
+    ui.process_os_event(&OsEvent::CursorMoved {
+        position: Vector2::new(16., 8.),
+    });
+    while ui.poll_message_queue().processed_messages != 0 {}
+    assert_eq!(ui.nodes().pair_iter().count(), initial + 2);
+    ui.window_focus_lost();
+    loop {
+        let result = ui.poll_message_queue();
+        if result.processed_messages == 0 {
+            break;
+        }
+        assert!(!matches!(
+            result.message.as_ref().and_then(|msg| msg.data()),
+            Some(WidgetMessage::Drop(_))
+        ));
+    }
+    assert_eq!(ui.nodes().pair_iter().count(), initial);
+    assert_eq!(ui[source].children(), &[child.to_base::<UiNode>()]);
+}

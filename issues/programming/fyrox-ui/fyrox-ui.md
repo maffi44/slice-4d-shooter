@@ -1,29 +1,28 @@
-# Integrate Fyrox UI for world HUDs and multiple windows
+# Integrate Fyrox UI for actor-owned world HUDs
 
-- **Status:** Open — design pending
+- **Status:** Implemented — awaiting author review
 - **Priority:** High
 - **Complexity:** Very complex
 - **Created:** 2026-11-24
-- **Context:** [Versioned API evidence and first integration experiment](fyrox-ui-context.md)
+- **Context:** [Design history and verification](fyrox-ui-context.md)
+- **Author review guide:** [Как игровой HUD перешёл на Fyrox UI](fyrox-ui-review.md) · [How the game HUD moved to Fyrox UI](fyrox-ui-review.en.md)
 
-[proposed] Schedule the HUD migration after the combined [world pass](../world-render-passes/) and [dynamic texture](../render-resources/) stage has demonstrated the scanner in the current HUD. The [GPU texture probe](../fyrox-ui-gpu-textures/) already established that Fyrox images can consume these outputs.
+The combined [world pass](../world-render-passes/) and [dynamic texture](../render-resources/) stage demonstrated the scanner and was accepted on 2026-11-28. The [GPU texture probe](../fyrox-ui-gpu-textures/) established that Fyrox images can consume these outputs.
 
 ## Goal
 
-Give actors access to a world's UI, let them create and remove their widgets, and display static images and live [render textures](../render-resources/). Render each interface into an explicit destination using the [per-world pass order](../world-render-passes/). Support multiple independent interfaces and native windows.
+Each actor builds its own widgets with Fyrox builders, keeps their handles, and requests texture assets through the shared resource loader. Remove the engine's catalog of gameplay widget types and HUD artwork. Migrate all HUD callers, including retained alternate players. Worlds may have independent offscreen interfaces, with one native gameplay window.
 
 ## Design and review
 
-- The shared first stage uses the current HUD to verify ordered raster draws, local image bindings and lifetime. Its UI draw representation is provisional. Revisit it against Fyrox's actual clipping, geometry, texture and cross-thread draw-data requirements while retaining the world-selected output and image ownership contract.
+- [accepted] Every world that receives an actor's first UI request creates a real Fyrox `UserInterface`, including headless and offscreen worlds. The actor uses the same native builders, typed handles and widget messages in both modes. The world owns the pool and dispatches messages at the same simulation points. The actor owns its subtree's lifetime. All created descendants, parent links, child order and declared properties are queryable in either mode. Actor-visible custom widget updates also run in both.
+- [accepted] Requested position and texture extent are available in either mode when supplied by the caller. Computed bounds and the dimensions of an actual output generation use `Option`. `None` means that the result is unavailable, including before a graphical world's first output. Keep the last complete generation and its dimensions together across pause and resize.
+- [accepted] Run draw collection and publication only for graphical presentation. Use the existing world HUD pass with an owned, replaceable draw packet. The [native builder example and headless probe](fyrox-ui-context.md#2026-11-28--same-fyrox-widget-tree-in-both-modes) specify which work the headless pump must preserve.
+- [accepted] Each actor defines its gameplay UI. Shared game prefabs are permitted in actor modules. The engine owns world pools, input routing, layout and the wgpu pass. A CTF settings actor maps host shortcuts, including Escape to exit, onto engine requests.
+- [accepted] The window forwards input to the active root UI. Actors may observe routed widget notifications through the world's event slice. The same window can display the independent HUD of an offscreen child.
 
-- Give the caller a concrete example from player activation to scanner widget removal. Distinguish actor ownership of a widget subtree from ownership of the Fyrox node pool. Keep simulation and input independent of whether a world draws on a given render frame.
-- Prove the standalone Fyrox-to-wgpu path with a static image, text, a clipped widget and a GPU-produced image. Then migrate the current HUD, including scanner views, masked bars, score, tutorial and network status. Preserve layering and input behavior through each playable stage.
-- Define how each native window selects a UI and output. Route input, focus, cursor coordinates and DPI by window. Keep platform window/surface creation on the event-loop thread. Consider surface format, resize, minimization, close and loss independently for each destination.
+## Implementation and review
 
-## Completion criteria
+The player HUD, scanner displays, masked bars, score and flags, tutorial, session prompts, alternate player HUDs and minimap use native Fyrox controls. The temporary widget registry and rendering pipelines have been removed. The wgpu backend accepts textured and solid triangles, font atlas pages, linear and radial brushes, scissor and stencil clips and masked fills. Dynamic textures and child images use native Fyrox resource handles.
 
-Compare the migrated HUD with the current graphical client, including reduced scene scale. Demonstrate independent UI in a root and nested world and in two native windows. Exercise input focus, resizing one window and closing the secondary window while the primary continues. Verify actor removal, root replacement and headless gameplay without per-session GPU or unused widget trees. Document the approved actor, rendering and window contracts.
-
-[accepted] The current HUD backend consumes local image keys and later-registered world output IDs. The XWZ minimap is a normal post-bloom image. Replace the current widget tree and image/bar encoding in this stage while retaining the world plan, resource loaders and producer-before-consumer ordering proven in the [world pass task](../world-render-passes/).
-
-[accepted] During migration verify intrinsic world-image sizing after resize, GPU resource reuse when a single widget changes, observable headless widget state, and scanner opacity at overlapping marks. Resolve any remaining producer or scheduler defect as part of integration. The [review cases and expected checks](fyrox-ui-context.md#2026-11-28--checks-carried-over-from-the-world-renderer-review) cover both sides of the UI boundary.
+Review the game in a single window at different scene scales, including overlapping scanner marks during a fade, tutorial toggle, both teams, weapon switching and network status. Current behavior retains the RGBA8 scanner producer and its ordinary opacity fade. Automated checks and comparison results are recorded in the [implementation history](fyrox-ui-context.md). The [architecture reference](../../../docs/engine-architecture.md) documents the caller contract.

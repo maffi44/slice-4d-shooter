@@ -1,6 +1,7 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
+use crate::actor::hud::{HudPart, HudView};
 use crate::actor::main_player::constants::*;
 
 use net_protocol::gameplay::Team;
@@ -10,7 +11,7 @@ use fyrox_core::pool::Handle;
 use fyrox_sound::source::SoundSource;
 use glam::{Mat4, Vec4};
 
-use crate::{actor::session_controller::DEFAULT_TEAM, engine::{world::physics::{dynamic_collider::PlayersDollCollider, kinematic_collider::KinematicCollider}, world::ui::{RectSize, UIElement, UIElementType, UISystem}}, engine::transform::Transform};
+use crate::{actor::session_controller::DEFAULT_TEAM, engine::{world::physics::{dynamic_collider::PlayersDollCollider, kinematic_collider::KinematicCollider}, }, engine::transform::Transform};
 
 use super::{PlayerScreenEffects, CROSSHAIR_DECREASING_SPEED, CROSSHAIR_INCREASING_SPEED, CROSSHAIR_MAX_SIZE, CROSSHAIR_MIN_SIZE, CROSSHAIR_ROTATION_SPEED};
 
@@ -195,7 +196,7 @@ impl PlayerInnerState {
         self.collider.get_collider_radius()
     }
 
-    pub fn process_crosshair_size_and_ui(&mut self, ui_system: &mut UISystem, delta: f32)
+    pub fn process_crosshair_size_and_ui(&mut self, ui_system: &mut HudView, delta: f32)
     {
         if self.crosshair_rotation <= self.crosshair_target_rotation
         {
@@ -228,26 +229,24 @@ impl PlayerInnerState {
                 .max(CROSSHAIR_MIN_SIZE);
         }
 
-        let crosshair = ui_system.get_mut_ui_element(&UIElementType::Crosshair);
+        let crosshair = ui_system.part(HudPart::Crosshair);
 
-        if let UIElement::Image(crosshair) = crosshair {
-            crosshair.ui_data.rect.size = RectSize::LockedHeight(self.crosshair_size);
-            crosshair.ui_data.rect.rotation_around_rect_center = self.crosshair_rotation;
-        }
+        crosshair.set_relative_height(self.crosshair_size);
+        crosshair.set_rotation_around_rect_center(self.crosshair_rotation);
 
         if self.show_crosshaier_hit_mark_timer > 0.0
         {
-            let crosshair_hit_mark = ui_system.get_mut_ui_element(&UIElementType::CrosshairHitMark);
+            let crosshair_hit_mark = ui_system.part(HudPart::CrosshairHitMark);
     
-            *crosshair_hit_mark.get_ui_data_mut().get_is_visible_mut() = true;
+            crosshair_hit_mark.set_visibility(true);
 
             self.show_crosshaier_hit_mark_timer -= delta;
         }
         else
         {
-            let crosshair_hit_mark = ui_system.get_mut_ui_element(&UIElementType::CrosshairHitMark);
+            let crosshair_hit_mark = ui_system.part(HudPart::CrosshairHitMark);
     
-            *crosshair_hit_mark.get_ui_data_mut().get_is_visible_mut() = false;
+            crosshair_hit_mark.set_visibility(false);
         }
     }
 

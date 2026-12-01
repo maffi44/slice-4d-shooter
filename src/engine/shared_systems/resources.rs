@@ -33,6 +33,7 @@ use crate::engine::world::world_descriptor::{WorldDescriptor, WorldDescriptorGpu
 use graphics::{CubemapTexture, LevelResource, RenderPipelineResource};
 
 use fyrox_sound::buffer::{DataSource, SoundBuffer};
+use fyrox_ui::texture::{Texture, TextureKind, TexturePixelKind};
 use tokio::{runtime::Handle, sync::watch};
 
 mod source;
@@ -69,6 +70,52 @@ impl Asset for SoundBuffer {
         } else {
             Err(format!("Expected a WAV sound: {key}"))
         }
+    }
+}
+
+impl Asset for Texture {
+    fn manager_path(key: &str) -> Result<Cow<'_, Path>, String> {
+        let path = logical_path(key, "embedded");
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+        {
+            Ok(Cow::Borrowed(path))
+        } else {
+            Err(format!("Expected a PNG texture: {key}"))
+        }
+    }
+}
+
+struct PngTextureLoader(Handle);
+
+impl FyroxResourceLoader for PngTextureLoader {
+    fn extensions(&self) -> &[&str] {
+        &["png"]
+    }
+    fn data_type_uuid(&self) -> Uuid {
+        <Texture as TypeUuidProvider>::type_uuid()
+    }
+    fn load(&self, path: PathBuf, _: Arc<dyn ResourceIo>) -> BoxedLoaderFuture {
+        load_on_runtime(&self.0, async move {
+            let source = source::read(&path, [&path], source::Lookup::CatalogFirst).await?;
+            tokio::task::spawn_blocking(move || {
+                let pixels =
+                    image::load_from_memory_with_format(&source.bytes, image::ImageFormat::Png)
+                        .map_err(|error| format!("{}: {error}", source.origin))?
+                        .into_rgba8();
+                let (width, height) = pixels.dimensions();
+                Texture::from_bytes(
+                    TextureKind::Rectangle { width, height },
+                    TexturePixelKind::RGBA8,
+                    pixels.into_raw(),
+                )
+                .map(LoaderPayload::new)
+                .ok_or_else(|| format!("{}: invalid RGBA texture dimensions", source.origin))
+            })
+            .await
+            .map_err(|error| error.to_string())?
+        })
     }
 }
 
@@ -125,7 +172,11 @@ impl ResourceLoader<'_> {
                 LoadError::new(format!("Resource {key} requires a GPU in headless mode")),
             ),
             Ok(path) => {
-                let resource: Resource<T> = self.system.manager.request(path.as_ref());
+                let mut resource: Resource<T> = self.system.manager.request(path.as_ref());
+                // A prior headless HUD binding may have registered the identity only.
+                if self.system.headless && resource.clone().into_untyped().is_unloaded() {
+                    self.system.manager.request_resource(&mut resource);
+                }
                 if matches!(retention, Retention::Session) {
                     self.system
                         .retained
@@ -142,6 +193,17 @@ impl ResourceLoader<'_> {
             pending.push(resource.clone().into_untyped());
         }
         resource
+    }
+
+    /// Widget image identity exists even when the host does not decode display-only pixels.
+    pub fn hud_texture(&mut self, key: &str) -> Resource<Texture> {
+        if !self.system.headless {
+            return self.load(key, Retention::WhileUsed);
+        }
+        match Texture::manager_path(key) {
+            Ok(path) => self.system.manager.find(path.as_ref()),
+            Err(error) => Resource::new_load_error(ResourceKind::External, key.into(), LoadError::new(error)),
+        }
     }
 
     /// Headless callers skip optional media before performing any work or recording dependencies.
@@ -262,6 +324,7 @@ impl ResourceSystem {
                 state.resource_registry.lock().status_flag().mark_as_loaded();
                 let mut loaders = state.loaders.lock();
                 loaders.set(SoundLoader(runtime.clone()));
+                loaders.set(PngTextureLoader(runtime.clone()));
                 graphics::register(&mut loaders, runtime.clone(), gpu.clone(), resources.clone());
                 loaders.set(WorldLoader {
                     resources: resources.clone(),

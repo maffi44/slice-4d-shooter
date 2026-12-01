@@ -1,6 +1,7 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
+use crate::actor::hud::{HudPart, HudView};
 use crate::engine::shared_systems::audio::AudioSystem;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
 use fyrox_sound::buffer::SoundBufferResource;
@@ -24,7 +25,7 @@ use crate::{
     engine::{
         world::messenger::Messenger, shared_systems::input::ActionsFrameState, world::physics::{
             PhysicsSystem, colliders_container::PhysicalElement, kinematic_collider::KinematicColliderMessage
-        }, shared_systems::render::{VisualElement, camera::Camera}, world::ui::{UIElement, UIElementType, UISystem}, world::static_object::{BeamVolumeArea, SphericalVolumeArea, VolumeArea}
+        }, shared_systems::render::{VisualElement, camera::Camera},  world::static_object::{BeamVolumeArea, SphericalVolumeArea, VolumeArea}
     },
     engine::transform::{BACKWARD, DOWN, FORWARD, LEFT, RIGHT, Transform, UP, W_DOWN, W_UP},
 };
@@ -42,6 +43,7 @@ const DITHERING_EFFET_FOV: f32 = 1.1;
 use crate::engine::world::render::{DynamicTexture, DynamicTextureType};
 
 pub struct ObstacleCourseFreeMovementPlayer {
+    hud: crate::actor::hud::ActorHud,
     minimap: Option<DynamicTexture>,
     player_respawned_sound: Option<SoundBufferResource>,
 
@@ -142,10 +144,11 @@ impl Actor for ObstacleCourseFreeMovementPlayer {
         world: &mut WorldContext,
         shared: &mut EngineSharedSystems,
     ) {
+        if self.hud.handle_message(&message.message, world.ui.widgets()) { return; }
         let physic_system = world.physics;
         let messenger = &mut *world.messenger;
         let audio_system = &mut shared.audio;
-        let ui_system = &mut *world.ui;
+        let ui_system = &mut self.hud.view(world.ui.widgets());
 
         let from = message.from;
 
@@ -470,7 +473,7 @@ impl Actor for ObstacleCourseFreeMovementPlayer {
         let physic_system = world.physics;
         let messenger = &mut *world.messenger;
         let audio_system = &mut shared.audio;
-        let ui_system = &mut *world.ui;
+        let ui_system = &mut self.hud.view(world.ui.widgets());
         let _time_system = &shared.time;
 
 
@@ -484,9 +487,7 @@ impl Actor for ObstacleCourseFreeMovementPlayer {
             will_jump: false,
         };
 
-        *ui_system.get_mut_ui_element(&UIElementType::WAimFrame)
-            .get_ui_data_mut()
-            .get_is_visible_mut() = false;
+        ui_system.part(HudPart::WAimFrame).set_visibility(false);
 
         let my_id = self.get_id().expect("Player have not ActorID");
         
@@ -670,15 +671,14 @@ impl Actor for ObstacleCourseFreeMovementPlayer {
         world: &mut WorldContext,
         shared: &mut EngineSharedSystems,
     ) {
-        if let Some(render) = world.render.as_deref_mut() {
-            let minimap = render.create_dynamic_texture(&mut shared.resources, DynamicTextureType::XwzMinimap, glam::UVec2::splat(512));
-            world.ui.set_image(UIElementType::XwzMinimap,minimap.image()).expect("minimap image in its owning world");
-            self.minimap = Some(minimap);
-        }
+        self.hud.attach_player(self.get_id().expect("registered player"), world);
+        let minimap = world.create_dynamic_texture(&mut shared.resources, DynamicTextureType::XwzMinimap, glam::UVec2::splat(512));
+        self.hud.view(world.ui.widgets()).part(HudPart::XwzMinimap).set_image(minimap.image());
+        self.minimap = Some(minimap);
         let physic_system = world.physics;
         let messenger = &mut *world.messenger;
         let audio_system = &mut shared.audio;
-        let ui_system = &mut *world.ui;
+        let ui_system = &mut self.hud.view(world.ui.widgets());
 
         self.respawn(physic_system, ui_system, audio_system, messenger);
     }
@@ -793,6 +793,7 @@ impl ObstacleCourseFreeMovementPlayer {
         let _dithering_effect_target = dithering_effect;
 
         ObstacleCourseFreeMovementPlayer {
+            hud: crate::actor::hud::ActorHud::obstacle(resources),
             minimap: None,
             player_respawned_sound: resources.load_media(
                 crate::embedded_asset!("sounds/player_respawned.wav"), Retention::Session,
@@ -835,7 +836,7 @@ impl ObstacleCourseFreeMovementPlayer {
         &mut self,
         input: &ActionsFrameState,
         physic_system: &PhysicsSystem,
-        ui_system: &mut UISystem,
+        ui_system: &mut HudView,
         delta: f32
     )
     {
@@ -845,8 +846,8 @@ impl ObstacleCourseFreeMovementPlayer {
 
             if self.show_tutorial_widndow_timer <= 1.0
             {
-                *ui_system.get_mut_ui_element(&UIElementType::RotatorTutorialDraft).get_ui_data_mut().get_is_visible_mut() = true;
-                ui_system.get_mut_ui_element(&UIElementType::RotatorTutorialDraft).get_ui_data_mut().set_transparency(
+                ui_system.part(HudPart::RotatorTutorialDraft).set_visibility(true);
+                ui_system.part(HudPart::RotatorTutorialDraft).set_alpha(
                     1.0 - self.show_tutorial_widndow_timer
                 );
             }
@@ -854,7 +855,7 @@ impl ObstacleCourseFreeMovementPlayer {
             {
                 self.show_tutorial_widndow_timer = 0.0;
 
-                ui_system.get_mut_ui_element(&UIElementType::RotatorTutorialDraft).get_ui_data_mut().set_transparency(
+                ui_system.part(HudPart::RotatorTutorialDraft).set_alpha(
                     1.0
                 );
             }
@@ -1102,7 +1103,7 @@ impl ObstacleCourseFreeMovementPlayer {
     fn respawn(
         &mut self,
         physic_system: &PhysicsSystem,
-        ui_system: &mut UISystem,
+        ui_system: &mut HudView,
         audio_system: &mut AudioSystem,
         messenger: &mut Messenger,
     ) {
@@ -1157,21 +1158,16 @@ impl ObstacleCourseFreeMovementPlayer {
         );
 
         let health_bar = match self.inner_state.team {
-            Team::Red => ui_system.get_mut_ui_element(&UIElementType::HeathBarRed), 
-            Team::Blue => ui_system.get_mut_ui_element(&UIElementType::HeathBarBlue), 
+            Team::Red => ui_system.part(HudPart::HeathBarRed),
+            Team::Blue => ui_system.part(HudPart::HeathBarBlue),
         };
 
-        if let UIElement::ProgressBar(bar) = health_bar {
-            let bar_value = {
-                (self.inner_state.hp as f32 / main_player::PLAYER_MAX_HP as f32)
-                    .clamp(0.0, 1.0)
-            };
+        let bar_value = {
+            (self.inner_state.hp as f32 / main_player::PLAYER_MAX_HP as f32)
+                .clamp(0.0, 1.0)
+        };
 
-            bar.set_bar_value(bar_value)
-            
-        } else {
-            panic!("Health Bar is not UIProgressBar")
-        }
+        health_bar.set_bar_value(bar_value);
 
         let my_id = self.get_id().expect("Player have not ActorID");
 
@@ -1284,7 +1280,7 @@ impl ObstacleCourseFreeMovementPlayer {
     pub fn process_player_respawn(
         &mut self,
         physic_system: &PhysicsSystem,
-        ui_system: &mut UISystem,
+        ui_system: &mut HudView,
         audio_system: &mut AudioSystem,
         messenger: &mut Messenger,
         input: &ActionsFrameState,
@@ -1311,7 +1307,7 @@ impl ObstacleCourseFreeMovementPlayer {
     pub fn process_player_rotation(
         &mut self,
         input: &ActionsFrameState,
-        ui: &mut UISystem,
+        ui: &mut HudView,
         mouse_sensitivity: f32,
         delta: f32,
     )
@@ -1384,20 +1380,17 @@ impl ObstacleCourseFreeMovementPlayer {
 
         if input.show_hide_controls.is_action_just_pressed()
         {
-            let is_visible = ui
-                .get_mut_ui_element(&UIElementType::RotatorTutorialDraft)
-                .get_ui_data_mut()
-                .get_is_visible_mut();
+            let tutorial = ui.part(HudPart::RotatorTutorialDraft);
 
-            if *is_visible
+            if tutorial.visibility()
             {
-                *is_visible = false;
+                tutorial.set_visibility(false);
             }
             else
             {
                 if with_rotator_tool
                 {
-                    *is_visible = true;
+                    tutorial.set_visibility(true);
                 }    
             }
         }
@@ -1612,7 +1605,7 @@ impl ControlledActor for ObstacleCourseFreeMovementPlayer
     ) {
         let physics_system = world.physics;
         let messenger = &mut *world.messenger;
-        let ui_system = &mut *world.ui;
+        let ui_system = &mut self.hud.view(world.ui.widgets());
         let audio_system = &mut shared.audio;
 
         self.inner_state.saved_angle_of_rotation = Vec4::ZERO;
@@ -1641,21 +1634,16 @@ impl ControlledActor for ObstacleCourseFreeMovementPlayer
         );
 
         let health_bar = match self.inner_state.team {
-            Team::Red => ui_system.get_mut_ui_element(&UIElementType::HeathBarRed), 
-            Team::Blue => ui_system.get_mut_ui_element(&UIElementType::HeathBarBlue), 
+            Team::Red => ui_system.part(HudPart::HeathBarRed),
+            Team::Blue => ui_system.part(HudPart::HeathBarBlue),
         };
 
-        if let UIElement::ProgressBar(bar) = health_bar {
-            let bar_value = {
-                (self.inner_state.hp as f32 / main_player::PLAYER_MAX_HP as f32)
-                    .clamp(0.0, 1.0)
-            };
+        let bar_value = {
+            (self.inner_state.hp as f32 / main_player::PLAYER_MAX_HP as f32)
+                .clamp(0.0, 1.0)
+        };
 
-            bar.set_bar_value(bar_value)
-            
-        } else {
-            panic!("Health Bar is not UIProgressBar")
-        }
+        health_bar.set_bar_value(bar_value);
 
         let my_id = self.get_id().expect("Player have not ActorID");
 
@@ -1768,84 +1756,84 @@ impl ControlledActor for ObstacleCourseFreeMovementPlayer
 
 fn set_right_team_hud(
     inner_state: &PlayerInnerState,
-    ui: &mut UISystem
+    ui: &mut HudView
 )
 {
-    let hud_elem = ui.get_mut_ui_element(&UIElementType::Crosshair);
-    *hud_elem.get_ui_data_mut().get_is_visible_mut() = true;
+    let hud_elem = ui.part(HudPart::Crosshair);
+    hud_elem.set_visibility(true);
 
-    // let hud_elem = ui.get_mut_ui_element(&UIElementType::ScoreBar);
-    // *hud_elem.get_ui_data_mut().get_is_visible_mut() = true;
+    // let hud_elem = ui.part(HudPart::ScoreBar);
+    // hud_elem.set_visibility(true);
 
-    // let hud_elem = ui.get_mut_ui_element(&UIElementType::ScannerHPointer);
-    // *hud_elem.get_ui_data_mut().get_is_visible_mut() = true;
+    // let hud_elem = ui.part(HudPart::ScannerHPointer);
+    // hud_elem.set_visibility(true);
 
-    // let hud_elem = ui.get_mut_ui_element(&UIElementType::ZWScannerArrow);
-    // *hud_elem.get_ui_data_mut().get_is_visible_mut() = true;
+    // let hud_elem = ui.part(HudPart::ZWScannerArrow);
+    // hud_elem.set_visibility(true);
 
-    // let hud_elem = ui.get_mut_ui_element(&UIElementType::ZXScannerArrow);
-    // *hud_elem.get_ui_data_mut().get_is_visible_mut() = true;
+    // let hud_elem = ui.part(HudPart::ZXScannerArrow);
+    // hud_elem.set_visibility(true);
 
-    // let hud_elem = ui.get_mut_ui_element(&UIElementType::TitlePressTForTutorial);
-    // *hud_elem.get_ui_data_mut().get_is_visible_mut() = true;
+    // let hud_elem = ui.part(HudPart::TitlePressTForTutorial);
+    // hud_elem.set_visibility(true);
 
 
     match inner_state.team
     {
         Team::Red =>
         {
-            // let hud_elem = ui.get_mut_ui_element(&UIElementType::ScannerRed);
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = true;
+            // let hud_elem = ui.part(HudPart::ScannerRed);
+            // hud_elem.set_visibility(true);
 
-            // let hud_elem = ui.get_mut_ui_element(&UIElementType::HeathBarRed);
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = true;
+            // let hud_elem = ui.part(HudPart::HeathBarRed);
+            // hud_elem.set_visibility(true);
 
-            // let hud_elem = ui.get_mut_ui_element(&UIElementType::LeftScannerDisplayRed);
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = true;
+            // let hud_elem = ui.part(HudPart::LeftScannerDisplayRed);
+            // hud_elem.set_visibility(true);
 
-            // let hud_elem = ui.get_mut_ui_element(&UIElementType::RightScannerDisplayRed);
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = true;
+            // let hud_elem = ui.part(HudPart::RightScannerDisplayRed);
+            // hud_elem.set_visibility(true);
 
-            // let hud_elem = ui.get_mut_ui_element(&UIElementType::ScannerBlue);
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = false;
+            // let hud_elem = ui.part(HudPart::ScannerBlue);
+            // hud_elem.set_visibility(false);
 
-            // let hud_elem = ui.get_mut_ui_element(&UIElementType::HeathBarBlue);
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = false;
+            // let hud_elem = ui.part(HudPart::HeathBarBlue);
+            // hud_elem.set_visibility(false);
 
-            // let hud_elem = ui.get_mut_ui_element(&UIElementType::LeftScannerDisplayBlue);
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = false;
+            // let hud_elem = ui.part(HudPart::LeftScannerDisplayBlue);
+            // hud_elem.set_visibility(false);
 
-            // let hud_elem = ui.get_mut_ui_element(&UIElementType::RightScannerDisplayBlue);
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = false;
+            // let hud_elem = ui.part(HudPart::RightScannerDisplayBlue);
+            // hud_elem.set_visibility(false);
         }
 
         Team::Blue =>
         {
-            // let hud_elem = ui.get_mut_ui_element(&UIElementType::ScannerRed);
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = false;
+            // let hud_elem = ui.part(HudPart::ScannerRed);
+            // hud_elem.set_visibility(false);
 
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = false;
+            // hud_elem.set_visibility(false);
 
-            // let hud_elem = ui.get_mut_ui_element(&UIElementType::HeathBarRed);
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = false;
+            // let hud_elem = ui.part(HudPart::HeathBarRed);
+            // hud_elem.set_visibility(false);
 
-            // let hud_elem = ui.get_mut_ui_element(&UIElementType::LeftScannerDisplayRed);
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = false;
+            // let hud_elem = ui.part(HudPart::LeftScannerDisplayRed);
+            // hud_elem.set_visibility(false);
 
-            // let hud_elem = ui.get_mut_ui_element(&UIElementType::RightScannerDisplayRed);
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = false;
+            // let hud_elem = ui.part(HudPart::RightScannerDisplayRed);
+            // hud_elem.set_visibility(false);
 
-            // let hud_elem = ui.get_mut_ui_element(&UIElementType::ScannerBlue);
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = true;
+            // let hud_elem = ui.part(HudPart::ScannerBlue);
+            // hud_elem.set_visibility(true);
 
-            // let hud_elem = ui.get_mut_ui_element(&UIElementType::HeathBarBlue);
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = true;
+            // let hud_elem = ui.part(HudPart::HeathBarBlue);
+            // hud_elem.set_visibility(true);
 
-            // let hud_elem = ui.get_mut_ui_element(&UIElementType::LeftScannerDisplayBlue);
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = true;
+            // let hud_elem = ui.part(HudPart::LeftScannerDisplayBlue);
+            // hud_elem.set_visibility(true);
 
-            // let hud_elem = ui.get_mut_ui_element(&UIElementType::RightScannerDisplayBlue);
-            // *hud_elem.get_ui_data_mut().get_is_visible_mut() = true;
+            // let hud_elem = ui.part(HudPart::RightScannerDisplayBlue);
+            // hud_elem.set_visibility(true);
         }
     }
 }
@@ -1956,41 +1944,29 @@ pub fn process_player_movement_input(
 
 #[allow(dead_code)] // game content that is not wired into the current maps/modes; kept for later
 pub fn process_w_scanner_ui(
-    ui_system: &mut UISystem,
+    ui_system: &mut HudView,
     inner_state: &PlayerInnerState,
 )
 {
     let _xz = inner_state.saved_angle_of_rotation.x;
     let zw = inner_state.saved_angle_of_rotation.w;
 
-    let zw_arrow = ui_system.get_mut_ui_element(&UIElementType::ZWScannerArrow);
+    let zw_arrow = ui_system.part(HudPart::ZWScannerArrow);
 
-    if let UIElement::Image(arrow) = zw_arrow {
-        arrow.set_rotation_around_rect_center(-zw+PI/2.0);
-    } else {
-        panic!("UI Element ZWScannerArrow is not UIImage")
-    }
+    zw_arrow.set_rotation_around_rect_center(-zw+PI/2.0);
 
-    let zx_arrow = ui_system.get_mut_ui_element(&UIElementType::ZXScannerArrow);
+    let zx_arrow = ui_system.part(HudPart::ZXScannerArrow);
 
-    if let UIElement::Image(arrow) = zx_arrow {
-        arrow.set_rotation_around_rect_center(0.0);
-    } else {
-        panic!("UI Element ZXScannerArrow is not UIImage")
-    }
+    zx_arrow.set_rotation_around_rect_center(0.0);
 
-    let h_pointer = ui_system.get_mut_ui_element(&UIElementType::ScannerHPointer);
+    let h_pointer = ui_system.part(HudPart::ScannerHPointer);
 
-    if let UIElement::Image(h_pointer) = h_pointer {
-        let h = {
-            (((inner_state.get_position().w - 1.5) / 4.1) + 0.351)
-                .clamp(-0.7, 0.8)
-        };
-        
-        h_pointer.set_position(Vec2::new(0.002, h));
-    } else {
-        panic!("UI Element ScannerHPointer is not UIImage")
-    }
+    let h = {
+        (((inner_state.get_position().w - 1.5) / 4.1) + 0.351)
+            .clamp(-0.7, 0.8)
+    };
+
+    h_pointer.set_position(Vec2::new(0.002, h));
 }
 
 const GAMEPAD_STICK_SENSIVITY_MULT: f32 = 0.15;

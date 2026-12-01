@@ -1,6 +1,7 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
+use crate::actor::hud::{HudPart, HudView};
 mod net_session;
 
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
@@ -14,7 +15,7 @@ use crate::{
         world::effects,
         shared_systems::net::Reliability,
         shared_systems::EngineSharedSystems,
-        world::ui::{UIElementType, UISystem},
+
         world::{messenger::Messenger, WorldContext},
     },
     engine::transform::Transform
@@ -110,6 +111,7 @@ pub fn send_to_session_controller(
 
 pub struct SessionController
 {
+    hud: crate::actor::hud::ActorHud,
     get_score_sound: Option<SoundBufferResource>,
     lost_score_sound: Option<SoundBufferResource>,
     team_lost_sound: Option<SoundBufferResource>,
@@ -147,6 +149,7 @@ impl SessionController
     ) -> Self
     {
         let session_controller = SessionController {
+            hud: crate::actor::hud::ActorHud::session(resources),
             get_score_sound: resources.load_media(
                 crate::embedded_asset!("sounds/get_score.wav"), Retention::Session,
             ),
@@ -186,167 +189,18 @@ impl SessionController
         session_controller
     }
 
-    pub fn set_score_ui(&self, ui: &mut UISystem)
-    {
-        match self.red_team_score
-        {
-            0 =>
-            {
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FirstScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::SecondScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::ThirdScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FinalScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-            }
-
-            1 =>
-            {
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FirstScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::SecondScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::ThirdScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FinalScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-            }
-
-            2 =>
-            {
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FirstScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::SecondScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::ThirdScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FinalScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-            }
-
-            3 =>
-            {
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FirstScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::SecondScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::ThirdScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FinalScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-            }
-
-            4 =>
-            {
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FirstScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::SecondScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::ThirdScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FinalScoreMarkRed);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-            }
-
-            _ => {panic!("ERROR: red team score > 4")}
-        };
-
-        match self.blue_team_score
-        {
-            0 =>
-            {
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FirstScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::SecondScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::ThirdScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FinalScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-            }
-
-            1 =>
-            {
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FirstScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::SecondScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::ThirdScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FinalScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-            }
-
-            2 =>
-            {
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FirstScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::SecondScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::ThirdScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FinalScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-            }
-
-            3 =>
-            {
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FirstScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::SecondScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::ThirdScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FinalScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = false;
-            }
-
-            4 =>
-            {
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FirstScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::SecondScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::ThirdScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-
-                let score_mark = ui.get_mut_ui_element(&UIElementType::FinalScoreMarkBlue);
-                *score_mark.get_ui_data_mut().get_is_visible_mut() = true;
-            }
-
-            _ => {panic!("ERROR: blue team score > 4")}
-        };
+    fn publish_score(&self, player: ActorID, messenger: &mut Messenger) {
+        messenger.send_direct_message(
+            player,
+            Message {
+                from: self.id.unwrap(),
+                remote_sender: false,
+                message: MessageType::SpecificActorMessage(SpecificActorMessage::HudScore(
+                    self.red_team_score,
+                    self.blue_team_score,
+                )),
+            },
+        );
     }
 }
 
@@ -423,6 +277,9 @@ impl SessionController
 
 impl Actor for SessionController
 {
+    fn on_added_to_world(&mut self, world: &mut WorldContext, _: &mut EngineSharedSystems) {
+        self.hud.attach(world.ui.widgets(), "Match HUD", 1);
+    }
     fn on_world_started(
         &mut self,
         world: &mut WorldContext,
@@ -430,7 +287,7 @@ impl Actor for SessionController
     )
     {
         let messenger = &mut *world.messenger;
-        let ui_system = &mut *world.ui;
+
 
         messenger.send_broadcast_message(
             Message {
@@ -458,7 +315,6 @@ impl Actor for SessionController
 
         
 
-        self.set_score_ui(ui_system);
     }
 
     fn get_mut_transform(&mut self) -> &mut Transform {
@@ -483,52 +339,53 @@ impl Actor for SessionController
         shared: &mut EngineSharedSystems,
     ) {
         let delta = world.time.delta();
-        let ui_system = &mut *world.ui;
+        let ui_system = &mut self.hud.view(world.ui.widgets());
 
         
         process_ui_animation(
             &mut self.show_red_team_backlight_timer,
-            &UIElementType::RedTeamBacklight,
+            &HudPart::RedTeamBacklight,
             delta,
             ui_system,
         );
 
         process_ui_animation(
             &mut self.show_blue_team_backlight_timer,
-            &UIElementType::BlueTeamBacklight,
+            &HudPart::BlueTeamBacklight,
             delta,
             ui_system,
         );
 
         process_ui_animation(
             &mut self.show_red_team_win_title_timer,
-            &UIElementType::RedTeamWinTitle,
+            &HudPart::RedTeamWinTitle,
             delta,
             ui_system,
         );
 
         process_ui_animation(
             &mut self.show_blue_team_win_title_timer,
-            &UIElementType::BlueTeamWinTitle,
+            &HudPart::BlueTeamWinTitle,
             delta,
             ui_system,
         );
 
         process_ui_animation(
             &mut self.show_join_red_team_title_timer,
-            &UIElementType::JoinRedTeamTitle,
+            &HudPart::JoinRedTeamTitle,
             delta,
             ui_system,
         );
 
         process_ui_animation(
             &mut self.show_join_blue_team_title_timer,
-            &UIElementType::JoinBlueTeamTitle,
+            &HudPart::JoinBlueTeamTitle,
             delta,
             ui_system,
         );
 
         self.net.tick(
+            &self.hud,
             self.id.expect("SessionController have not ActorID"),
             self.it_is_2d_3d_example,
             world,
@@ -542,6 +399,10 @@ impl Actor for SessionController
         world: &mut WorldContext,
         shared: &mut EngineSharedSystems,
     ) {
+        if matches!(message.message,MessageType::SpecificActorMessage(SpecificActorMessage::RequestHudState)) {
+            self.publish_score(message.from,world.messenger);
+            return;
+        }
         if let MessageType::SpecificActorMessage(SpecificActorMessage::SessionControllerMessage(session_message)) = &message.message
         {
             if self.handle_outgoing_net_message(message.from, session_message, shared)
@@ -552,7 +413,7 @@ impl Actor for SessionController
 
         let messenger = &mut *world.messenger;
         let audio_system = &mut shared.audio;
-        let ui_system = &mut *world.ui;
+        let ui_system = &mut self.hud.view(world.ui.widgets());
 
         
         match &message.message {
@@ -579,11 +440,11 @@ impl Actor for SessionController
                                 {
                                     Team::Red =>
                                     {
-                                        let elem = ui_system.get_mut_ui_element(&UIElementType::RedTeamBacklight);
-                                        *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let elem = ui_system.part(HudPart::RedTeamBacklight);
+                                        elem.set_visibility(true);
                                         
-                                        let elem = ui_system.get_mut_ui_element(&UIElementType::JoinRedTeamTitle);
-                                        *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let elem = ui_system.part(HudPart::JoinRedTeamTitle);
+                                        elem.set_visibility(true);
 
                                         self.show_red_team_backlight_timer = SHOW_TEAM_JOIN_TITLE_TIME;
                                         self.show_join_red_team_title_timer = SHOW_TEAM_JOIN_TITLE_TIME;
@@ -592,11 +453,11 @@ impl Actor for SessionController
 
                                     Team::Blue =>
                                     {
-                                        let elem = ui_system.get_mut_ui_element(&UIElementType::BlueTeamBacklight);
-                                        *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let elem = ui_system.part(HudPart::BlueTeamBacklight);
+                                        elem.set_visibility(true);
                                         
-                                        let elem = ui_system.get_mut_ui_element(&UIElementType::JoinBlueTeamTitle);
-                                        *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let elem = ui_system.part(HudPart::JoinBlueTeamTitle);
+                                        elem.set_visibility(true);
 
                                         self.show_blue_team_backlight_timer = SHOW_TEAM_JOIN_TITLE_TIME;
                                         self.show_join_blue_team_title_timer = SHOW_TEAM_JOIN_TITLE_TIME;
@@ -604,7 +465,7 @@ impl Actor for SessionController
                                     }
                                 }
 
-                                self.set_score_ui(ui_system);
+                                self.publish_score(world.main_actor_id, messenger);
                             }
 
                             SessionControllerMessage::SetScore(new_red_team_score, new_blue_team_score) =>
@@ -627,8 +488,8 @@ impl Actor for SessionController
                                         ]
                                     );
 
-                                    let elem = ui_system.get_mut_ui_element(&UIElementType::RedTeamBacklight);
-                                    *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                    let elem = ui_system.part(HudPart::RedTeamBacklight);
+                                    elem.set_visibility(true);
 
                                     self.show_red_team_backlight_timer = SHOW_TEAM_BACKLIGHT_TIME;
 
@@ -689,8 +550,8 @@ impl Actor for SessionController
                                         ]
                                     );
 
-                                    let elem = ui_system.get_mut_ui_element(&UIElementType::BlueTeamBacklight);
-                                    *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                    let elem = ui_system.part(HudPart::BlueTeamBacklight);
+                                    elem.set_visibility(true);
 
                                     self.show_blue_team_backlight_timer = SHOW_TEAM_BACKLIGHT_TIME;
 
@@ -736,7 +597,7 @@ impl Actor for SessionController
                                 self.red_team_score = *new_red_team_score;
                                 self.blue_team_score = *new_blue_team_score;
 
-                                self.set_score_ui(ui_system);
+                                self.publish_score(world.main_actor_id, messenger);
                             }
 
                             SessionControllerMessage::TeamWin(win_team) =>
@@ -752,11 +613,11 @@ impl Actor for SessionController
                                 {
                                     Team::Red =>
                                     {
-                                        let elem = ui_system.get_mut_ui_element(&UIElementType::RedTeamBacklight);
-                                        *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let elem = ui_system.part(HudPart::RedTeamBacklight);
+                                        elem.set_visibility(true);
                                         
-                                        let elem = ui_system.get_mut_ui_element(&UIElementType::RedTeamWinTitle);
-                                        *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let elem = ui_system.part(HudPart::RedTeamWinTitle);
+                                        elem.set_visibility(true);
 
                                         self.show_red_team_backlight_timer = SHOW_TEAM_WIN_TITLE_TIME;
                                         self.show_red_team_win_title_timer = SHOW_TEAM_WIN_TITLE_TIME;
@@ -802,11 +663,11 @@ impl Actor for SessionController
                                     }
                                     Team::Blue =>
                                     {
-                                        let elem = ui_system.get_mut_ui_element(&UIElementType::BlueTeamBacklight);
-                                        *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let elem = ui_system.part(HudPart::BlueTeamBacklight);
+                                        elem.set_visibility(true);
                                         
-                                        let elem = ui_system.get_mut_ui_element(&UIElementType::BlueTeamWinTitle);
-                                        *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let elem = ui_system.part(HudPart::BlueTeamWinTitle);
+                                        elem.set_visibility(true);
 
                                         self.show_blue_team_backlight_timer = SHOW_TEAM_WIN_TITLE_TIME;
                                         self.show_blue_team_win_title_timer = SHOW_TEAM_WIN_TITLE_TIME;
@@ -879,11 +740,11 @@ impl Actor for SessionController
                                 {
                                     Team::Red =>
                                     {
-                                        let elem = ui_system.get_mut_ui_element(&UIElementType::RedTeamBacklight);
-                                        *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let elem = ui_system.part(HudPart::RedTeamBacklight);
+                                        elem.set_visibility(true);
                                         
-                                        let elem = ui_system.get_mut_ui_element(&UIElementType::JoinRedTeamTitle);
-                                        *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let elem = ui_system.part(HudPart::JoinRedTeamTitle);
+                                        elem.set_visibility(true);
                                         
                                         self.show_red_team_backlight_timer = SHOW_TEAM_JOIN_TITLE_TIME;
                                         self.show_join_red_team_title_timer = SHOW_TEAM_JOIN_TITLE_TIME;
@@ -892,18 +753,18 @@ impl Actor for SessionController
 
                                     Team::Blue =>
                                     {
-                                        let elem = ui_system.get_mut_ui_element(&UIElementType::BlueTeamBacklight);
-                                        *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let elem = ui_system.part(HudPart::BlueTeamBacklight);
+                                        elem.set_visibility(true);
                                         
-                                        let elem = ui_system.get_mut_ui_element(&UIElementType::JoinBlueTeamTitle);
-                                        *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let elem = ui_system.part(HudPart::JoinBlueTeamTitle);
+                                        elem.set_visibility(true);
 
                                         self.show_blue_team_backlight_timer = SHOW_TEAM_JOIN_TITLE_TIME;
                                         self.show_join_blue_team_title_timer = SHOW_TEAM_JOIN_TITLE_TIME;
 
                                     }
                                 }
-                                self.set_score_ui(ui_system);
+                                self.publish_score(world.main_actor_id, messenger);
                             }
 
                             SessionControllerMessage::ItIsFlagPosition(team, position) =>
@@ -936,22 +797,22 @@ impl Actor for SessionController
                                 match team {
                                     Team::Red =>
                                     {
-                                        let elem = ui_system.get_mut_ui_element(&UIElementType::RedTeamBacklight);
-                                        *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let elem = ui_system.part(HudPart::RedTeamBacklight);
+                                        elem.set_visibility(true);
                                         
-                                        let elem = ui_system.get_mut_ui_element(&UIElementType::JoinRedTeamTitle);
-                                        *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let elem = ui_system.part(HudPart::JoinRedTeamTitle);
+                                        elem.set_visibility(true);
 
                                         self.show_red_team_backlight_timer = SHOW_TEAM_JOIN_TITLE_TIME;
                                         self.show_join_red_team_title_timer = SHOW_TEAM_JOIN_TITLE_TIME;
                                     }
                                     Team::Blue =>
                                     {
-                                        let elem = ui_system.get_mut_ui_element(&UIElementType::BlueTeamBacklight);
-                                        *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let elem = ui_system.part(HudPart::BlueTeamBacklight);
+                                        elem.set_visibility(true);
                                         
-                                        let elem = ui_system.get_mut_ui_element(&UIElementType::JoinBlueTeamTitle);
-                                        *elem.get_ui_data_mut().get_is_visible_mut() = true;
+                                        let elem = ui_system.part(HudPart::JoinBlueTeamTitle);
+                                        elem.set_visibility(true);
 
                                         self.show_red_team_backlight_timer = SHOW_TEAM_JOIN_TITLE_TIME;
                                         self.show_join_red_team_title_timer = SHOW_TEAM_JOIN_TITLE_TIME;
@@ -979,7 +840,7 @@ impl Actor for SessionController
                         self.show_red_team_win_title_timer = 0.0;
                         self.red_team_score = 4;
                         self.blue_team_score = 4;
-                        self.set_score_ui(ui_system);
+                        self.publish_score(world.main_actor_id, messenger);
                     }
                     _ => {}
                 }
@@ -991,28 +852,28 @@ impl Actor for SessionController
 
 fn process_ui_animation(
     timer: &mut f32,
-    ui_elem_type: &UIElementType,
+    ui_elem_type: &HudPart,
     delta: f32,
-    ui_system: &mut UISystem
+    ui_system: &mut HudView
 )
 {
     if *timer > 0.0
         {
             *timer -= delta;
 
-            let ui_elem = ui_system.get_mut_ui_element(ui_elem_type);
+            let ui_elem = ui_system.part(*ui_elem_type);
 
-            let transparency = ui_elem.get_ui_data().get_transparency();
+            let transparency = ui_elem.alpha();
 
             if transparency < 1.0
             {
-                ui_elem.get_ui_data_mut().set_transparency(
+                ui_elem.set_alpha(
                     transparency + (UI_ELEM_FADE_IN_SPEED * delta)
                 );
             }
             else
             {
-                ui_elem.get_ui_data_mut().set_transparency(
+                ui_elem.set_alpha(
                     1.0
                 );
             }
@@ -1020,22 +881,22 @@ fn process_ui_animation(
         else {
             *timer = 0.0;
 
-            let ui_elem = ui_system.get_mut_ui_element(ui_elem_type);
-            let transparency = ui_elem.get_ui_data().get_transparency();
+            let ui_elem = ui_system.part(*ui_elem_type);
+            let transparency = ui_elem.alpha();
 
             if transparency > 0.0
             {
-                ui_elem.get_ui_data_mut().set_transparency(
+                ui_elem.set_alpha(
                     transparency - (UI_ELEM_FADE_OUT_SPEED * delta)
                 );
             }
             else
             {
-                ui_elem.get_ui_data_mut().set_transparency(
+                ui_elem.set_alpha(
                     0.0
                 );
 
-                *ui_elem.get_ui_data_mut().get_is_visible_mut() = false;
+                ui_elem.set_visibility(false);
             }
         }
 }

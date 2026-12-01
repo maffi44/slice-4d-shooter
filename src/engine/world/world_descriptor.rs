@@ -1687,6 +1687,10 @@ fn parse_json_actors(
 
         for (actor_type, actor_value) in actor_json_object {
             match actor_type.as_str() {
+                "ctf_settings_controller" => actors.push(ActorWrapper::CtfSettingsController(
+                    crate::actor::ctf_settings_controller::CtfSettingsController::new(),
+                )),
+
                 "ctf_session_controller" => {
                     let actor = parse_ctf_session_controller_actor(resources, it_is_2d_3d_example);
 
