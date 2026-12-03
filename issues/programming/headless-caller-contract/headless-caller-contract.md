@@ -7,7 +7,9 @@
 
 ## Current contract direction, 2026-12-03
 
-[accepted] The author withdrew the requirement for identical widget trees. Only engine startup interprets `--headless` and selects the host facilities and root world. Each world owner chooses the systems for its instance. Actors can observe their presence. Scanner contacts, targeting and gameplay messages belong to simulation even when all output is absent.
+[accepted] The author withdrew the requirement for identical widget trees. Host startup selects the facilities and root composition. Each world owner chooses the systems for its instance. Actors can observe their presence. Scanner contacts, targeting and gameplay messages belong to simulation even when all output is absent.
+
+[superseded] Stage 1 uses `--headless` to select the host during engine startup. The follow-up requested on 2026-12-03 moves this choice to separate executable entry points. The new subtask owns the CLI migration and startup split. [Separate headless executable](../world-systems-and-input/headless-engine-binary/)
 
 [accepted] Offer independent sound and one graphics option covering both renderer and UI. A world with graphics can build its first Fyrox tree on demand. Keep the optional last-submitted output query for graphical owners, including a paused view. The implementation owner is [stage 1 of world systems and input](../world-systems-and-input/world-construction/). Review these acceptance cases there.
 

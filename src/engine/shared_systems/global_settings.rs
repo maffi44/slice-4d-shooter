@@ -88,6 +88,12 @@ enum SettingsWrite
 
 impl GlobalSettings
 {
+    #[cfg(test)]
+    pub(in crate::engine) fn with_user_settings_file(path: PathBuf) -> Self
+    {
+        Self { pending_saves: Some(start_settings_writer(path)), ..Self::default() }
+    }
+
     pub async fn load() -> GlobalSettings
     {
         let exe_dir = executable_dir();
@@ -258,11 +264,7 @@ mod tests
         ));
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
-            let mut settings = GlobalSettings {
-                user: UserSettings::default(),
-                connection: ConnectionSettings::default(),
-                pending_saves: Some(start_settings_writer(path.clone())),
-            };
+            let mut settings = GlobalSettings::with_user_settings_file(path.clone());
             // A burst of hotkey saves must not let an older write replace the latest one.
             for value in 0..32
             {

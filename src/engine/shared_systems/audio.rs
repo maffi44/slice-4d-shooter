@@ -63,3 +63,48 @@ impl AudioSystem {
         });
     }
 }
+
+impl Drop for AudioSystem {
+    fn drop(&mut self) {
+        // The device owns a callback that locks self.engine. Fyrox 1.0.1 destroys
+        // the device under its state lock, and ALSA joins that callback's thread.
+        // Detach the state first so the callback can finish on the empty mixer.
+        let detached = SoundEngine::without_device();
+        std::mem::swap(&mut *self.engine.state(), &mut *detached.state());
+        detached.destroy_audio_output_device();
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    fn output_thread_count() -> usize {
+        std::fs::read_dir("/proc/self/task")
+            .unwrap()
+            .flatten()
+            .filter_map(|task| std::fs::read_to_string(task.path().join("comm")).ok())
+            .filter(|name| name.trim_end() == "AlsaDataSender")
+            .count()
+    }
+
+    fn expect_output_threads(expected: usize) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while output_thread_count() != expected && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert_eq!(output_thread_count(), expected);
+    }
+
+    #[test]
+    #[ignore = "run alone with ALSA_CONFIG_PATH selecting a null default PCM"]
+    fn dropping_audio_host_releases_alsa_output_thread() {
+        let before = output_thread_count();
+        for _ in 0..2 {
+            let host = AudioSystem::open().expect("virtual ALSA output");
+            expect_output_threads(before + 1);
+            drop(host);
+            expect_output_threads(before);
+        }
+    }
+}

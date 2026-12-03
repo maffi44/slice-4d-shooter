@@ -266,6 +266,9 @@ pub struct FormattedText {
     #[reflect(hidden)]
     #[visit(skip)]
     lines: Vec<TextLine>,
+    #[visit(skip)]
+    #[reflect(hidden)]
+    pub(crate) waiting_for_font_layout: bool,
     // Final glyphs for draw buffer.
     #[visit(skip)]
     #[reflect(hidden)]
@@ -852,6 +855,31 @@ impl FormattedText {
         result
     }
 
+    pub(crate) fn measure_for_editor(&mut self) -> Vector2<f32> {
+        if !self.waiting_for_font_layout && self.are_fonts_loaded() {
+            return self.measure_loaded_fonts();
+        }
+        // Until the editor can remap its selection with real metrics, only hard
+        // breaks have known positions. Reuse the normal character range builder.
+        self.waiting_for_font_layout = true;
+        self.lines.clear();
+        self.glyphs.clear();
+        self.total_height = 0.0;
+        let sink = WrapSink {
+            lines: &mut self.lines,
+            first_width: f32::INFINITY,
+            normal_width: f32::INFINITY,
+        };
+        let mask = *self.mask_char;
+        wrap(NoWrap::new(sink), self.text.iter().map(|&c| (mask.unwrap_or(c), 0.0)));
+        Vector2::zeros()
+    }
+
+    pub(crate) fn layout_for_editor(&mut self) {
+        self.measure_for_editor();
+        self.arrange(self.constraint);
+    }
+
     pub fn measure_and_arrange(&mut self) -> Vector2<f32> {
         let size = self.measure();
         self.arrange(self.constraint);
@@ -859,10 +887,8 @@ impl FormattedText {
     }
 
     pub fn measure(&mut self) -> Vector2<f32> {
-        let mut lines = std::mem::take(&mut self.lines);
-        lines.clear();
-        // Fail early if any font is not available.
         if !self.are_fonts_loaded() {
+            self.lines.clear();
             Log::err(format!(
                 "Unable to measure text due to unloaded fonts. {:?}.\n{}",
                 self.text(),
@@ -870,6 +896,12 @@ impl FormattedText {
             ));
             return Vector2::default();
         }
+        self.measure_loaded_fonts()
+    }
+
+    fn measure_loaded_fonts(&mut self) -> Vector2<f32> {
+        let mut lines = std::mem::take(&mut self.lines);
+        lines.clear();
         let constraint = Vector2::new(
             (self.constraint.x - (self.padding.left + self.padding.right)).max(0.0),
             (self.constraint.y - (self.padding.top + self.padding.bottom)).max(0.0),
@@ -981,6 +1013,9 @@ impl FormattedText {
 
     pub fn arrange(&mut self, constraint: Vector2<f32>) {
         self.constraint = constraint;
+        if self.waiting_for_font_layout {
+            return;
+        }
         let constraint = Vector2::new(
             (self.constraint.x - (self.padding.left + self.padding.right)).max(0.0),
             (self.constraint.y - (self.padding.top + self.padding.bottom)).max(0.0),
@@ -1289,6 +1324,7 @@ impl FormattedTextBuilder {
         FormattedText {
             text: self.text.into(),
             lines: Vec::new(),
+            waiting_for_font_layout: false,
             glyphs: Vec::new(),
             vertical_alignment: self.vertical_alignment.into(),
             horizontal_alignment: self.horizontal_alignment.into(),

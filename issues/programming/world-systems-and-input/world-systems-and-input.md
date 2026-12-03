@@ -24,6 +24,7 @@
 |---|---|
 | [Stage 1. Construct isolated worlds](world-construction/) | Implemented, awaiting author review. The stage log follows one canonical map through construction and records verification of optional graphics and Direct audio. |
 | [Stage 2. WorldInput](world-step-input/) | Design pending. Includes a shared action/binding resource and owner-directed input for embedded views. |
+| [Separate headless executable](headless-engine-binary/) | Design pending. Give each host its own startup and scheduling, with a common engine tick and root transition contract. Verify both launch paths at parent review. |
 | [Actor tick phases](actor-tick-priority/) | Separate review finding for early networking and late simulation. Its FIFO boundaries require a design decision. |
 | [Spatial world output](spatial-world-audio/) | Deferred implementation of the reserved audio mode. The parent records its disposition at review. |
 

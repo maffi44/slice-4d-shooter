@@ -167,7 +167,7 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
-        graphics: &mut Option<Box<super::WorldGraphics>>,
+        graphics: &mut Option<super::WorldGraphics>,
         audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
     )
@@ -181,7 +181,7 @@ impl Messenger
                     let mut world = WorldContext {
                         main_actor_id: actors.main_actor_id(),
                         messenger: self,
-                        graphics: graphics.as_deref_mut(),
+                        graphics: graphics.as_mut(),
                         audio: audio.as_mut(),
                         physics,
                         time,
@@ -205,7 +205,7 @@ impl Messenger
                         let mut world = WorldContext {
                             main_actor_id,
                             messenger: self,
-                            graphics: graphics.as_deref_mut(),
+                            graphics: graphics.as_mut(),
                             audio: audio.as_mut(),
                             physics,
                             time,
@@ -231,7 +231,7 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
-        graphics: &mut Option<Box<super::WorldGraphics>>,
+        graphics: &mut Option<super::WorldGraphics>,
         audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
     )
@@ -250,7 +250,7 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
-        graphics: &mut Option<Box<super::WorldGraphics>>,
+        graphics: &mut Option<super::WorldGraphics>,
         audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
     )
@@ -267,7 +267,7 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
-        graphics: &mut Option<Box<super::WorldGraphics>>,
+        graphics: &mut Option<super::WorldGraphics>,
         audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
     )
@@ -275,7 +275,7 @@ impl Messenger
         let mut world = WorldContext {
             main_actor_id: actors.main_actor_id(),
             messenger: self,
-            graphics: graphics.as_deref_mut(),
+            graphics: graphics.as_mut(),
             audio: audio.as_mut(),
             physics,
             time,
@@ -294,7 +294,7 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
-        graphics: &mut Option<Box<super::WorldGraphics>>,
+        graphics: &mut Option<super::WorldGraphics>,
         audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
     ) -> ActorID
@@ -304,7 +304,7 @@ impl Messenger
         let mut world = WorldContext {
             main_actor_id: actors.main_actor_id(),
             messenger: self,
-            graphics: graphics.as_deref_mut(),
+            graphics: graphics.as_mut(),
             audio: audio.as_mut(),
             physics,
             time,
@@ -324,7 +324,7 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
-        graphics: &mut Option<Box<super::WorldGraphics>>,
+        graphics: &mut Option<super::WorldGraphics>,
         audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
     )
@@ -351,7 +351,7 @@ impl Messenger
                                 let mut world = WorldContext {
                                     main_actor_id,
                                     messenger: self,
-                                    graphics: graphics.as_deref_mut(),
+                                    graphics: graphics.as_mut(),
                                     audio: audio.as_mut(),
                                     physics,
                                     time,

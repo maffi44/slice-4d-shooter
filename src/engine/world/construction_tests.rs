@@ -5,6 +5,35 @@ use super::*;
 use fyrox_ui::image::Image;
 use winit::{event::ElementState, keyboard::KeyCode};
 
+#[test]
+fn failed_root_request_exits_headless_and_flushes_the_last_settings() {
+    use crate::engine::{
+        Engine, main_loop::MainLoop, shared_systems::global_settings::{GlobalSettings, UserSettings},
+        tests::loaded_headless_map,
+    };
+
+    let mut engine = Engine::new(loaded_headless_map(), None).unwrap();
+    let foreign = loaded_headless_map();
+    let map = foreign.descriptor.level_key.clone();
+    let file = std::env::temp_dir().join(format!("slice-settings-{}.json", fyrox_core::uuid::Uuid::new_v4()));
+    {
+        let _runtime = engine.shared.runtime.enter();
+        engine.shared.global_settings = GlobalSettings::with_user_settings_file(file.clone());
+    }
+    let initial_shadows = engine.shared.global_settings.user.shadows_enabled;
+    let messenger = &mut engine.root_world.as_mut().unwrap().messenger;
+    messenger.send_to_outer_world(OuterWorldMessage::ToggleShadows);
+    messenger.send_to_outer_world(OuterWorldMessage::ReplaceRootWorld(foreign.descriptor));
+    messenger.send_to_outer_world(OuterWorldMessage::ToggleShadows);
+    messenger.send_to_outer_world(OuterWorldMessage::QuitApplication);
+
+    let error = MainLoop::run_headless(engine).unwrap_err();
+    assert_eq!(error, format!("Cannot replace root world: {map}: descriptor belongs to a different host"));
+    let saved: UserSettings = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    std::fs::remove_file(file).unwrap();
+    assert_eq!(saved.shadows_enabled, !initial_shadows);
+}
+
 /// Run the same CTF player tick in both instances and inspect its outbound messages before delivery.
 pub(in crate::engine) fn compare_scanners(
     silent: &mut World,
@@ -72,7 +101,7 @@ pub(in crate::engine) fn compare_scanners(
             messenger: &mut world.messenger,
             physics: &world.physics,
             time: &world.time,
-            graphics: world.graphics.as_deref_mut(),
+            graphics: world.graphics.as_mut(),
             audio: world.audio.as_mut(),
         };
         player.tick(&mut context, shared);
@@ -353,7 +382,7 @@ pub(in crate::engine) fn nested_view(
         messenger: &mut parent.messenger,
         physics: &parent.physics,
         time: &parent.time,
-        graphics: parent.graphics.as_deref_mut(),
+        graphics: parent.graphics.as_mut(),
         audio: parent.audio.as_mut(),
     };
     owner.on_added_to_world(&mut context, shared);

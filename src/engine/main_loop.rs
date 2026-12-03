@@ -57,17 +57,9 @@ impl MainLoop
                 if let LoadEvent::Finished(Err(error)) = result { return Err(error); }
                 return Err("Headless engine loading did not complete".into());
             };
-            let mut engine = Engine::new(loaded, None).map_err(|error| error.to_string())?;
+            let engine = Engine::new(loaded, None).map_err(|error| error.to_string())?;
             drop(loading);
-            while !engine.quit_requested()
-            {
-                let next_tick = Instant::now() + engine.shared.time.target_frame_duration;
-                engine.tick();
-                std::thread::sleep(next_tick.saturating_duration_since(Instant::now()));
-            }
-            engine.shared.global_settings.save();
-            engine.shared.runtime.block_on(engine.shared.global_settings.flush());
-            return Ok(());
+            return Self::run_headless(engine);
         }
 
         let event_loop = EventLoop::<AppEvent>::with_user_event().build()
@@ -84,14 +76,25 @@ impl MainLoop
         event_loop.run_app(&mut main_loop).expect("ERROR: the event loop failed");
         if let State::Running(engine) = &main_loop.state
         {
-            engine.shared.global_settings.save();
-            engine.shared.runtime.block_on(engine.shared.global_settings.flush());
+            engine.save_settings_on_shutdown();
         }
         if let Some(error) = main_loop.failure.take() {
             log::error!("{error}");
             return Err(error);
         }
         Ok(())
+    }
+
+    pub(super) fn run_headless(mut engine: Engine) -> Result<(), String>
+    {
+        let result = loop {
+            let next_tick = Instant::now() + engine.shared.time.target_frame_duration;
+            if let Err(error) = engine.tick() { break Err(error); }
+            if engine.quit_requested() { break Ok(()); }
+            std::thread::sleep(next_tick.saturating_duration_since(Instant::now()));
+        };
+        engine.save_settings_on_shutdown();
+        result
     }
 
     fn receive_loading_events(&mut self, event_loop: &winit::event_loop::ActiveEventLoop)
@@ -218,13 +221,18 @@ impl ApplicationHandler<AppEvent> for MainLoop
 
     fn new_events(&mut self, event_loop: &winit::event_loop::ActiveEventLoop, cause: StartCause)
     {
+        if self.closing { return; }
         if let (StartCause::ResumeTimeReached {..}, State::Running(engine)) = (cause, &mut self.state)
         {
             event_loop.set_control_flow(ControlFlow::WaitUntil(
                 Instant::now() + engine.shared.time.target_frame_duration
             ));
-            engine.tick();
-            if engine.quit_requested() { event_loop.exit(); }
+            if let Err(error) = engine.tick() {
+                self.failure = Some(error);
+                self.close(event_loop);
+            } else if engine.quit_requested() {
+                self.close(event_loop);
+            }
         }
     }
 

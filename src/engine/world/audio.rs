@@ -18,7 +18,7 @@ use std::sync::{
 #[derive(Clone, Copy)]
 pub struct SoundHandle {
     world: u64,
-    source: Handle<SoundSource>,
+    source_handle: Handle<SoundSource>,
 }
 
 pub struct WorldAudio {
@@ -56,10 +56,12 @@ impl WorldAudio {
     pub fn set_listener_position_and_look_vector(&self, position: Vec4, look: Vec4) {
         let mut state = self.context.state();
         let listener = state.listener_mut();
-        listener.set_orientation_rh(
-            Vector3::new(look.x, look.y, look.z).normalize(),
-            Vector3::y(),
-        );
+        // A 4D gaze along W has no reliable direction in the sound space.
+        let forward = Vector3::new(look.x, look.y, look.z);
+        let length = forward.norm();
+        if length.is_finite() && length > f32::EPSILON {
+            listener.set_orientation_rh(forward / length, Vector3::y());
+        }
         listener.set_position(position_3d(position));
     }
 
@@ -123,23 +125,23 @@ impl WorldAudio {
             .build()
             .map_err(|error| log::error!("Cannot create sound source: {error:?}"))
             .ok()?;
-        let handle = self.context.state().add_source(source);
+        let source_handle = self.context.state().add_source(source);
         if pending {
             self.pending.lock().push(PendingBuffer {
                 context: self.context.clone(),
-                handle,
+                handle: source_handle,
                 buffer: buffer.clone(),
             });
         }
         Some(SoundHandle {
             world: self.id,
-            source: handle,
+            source_handle,
         })
     }
 
     fn with_source(&self, handle: Option<SoundHandle>, update: impl FnOnce(&mut SoundSource)) {
         if let Some(handle) = handle.filter(|handle| handle.world == self.id) {
-            if let Ok(source) = self.context.state().try_get_source_mut(handle.source) {
+            if let Ok(source) = self.context.state().try_get_source_mut(handle.source_handle) {
                 update(source);
             }
         }
@@ -224,8 +226,8 @@ impl WorldAudio {
     pub fn remove_sound(&self, handle: Option<SoundHandle>) {
         if let Some(handle) = handle.filter(|handle| handle.world == self.id) {
             let mut state = self.context.state();
-            if state.is_valid_handle(handle.source) {
-                state.remove_source(handle.source);
+            if state.is_valid_handle(handle.source_handle) {
+                state.remove_source(handle.source_handle);
             }
         }
     }
@@ -283,6 +285,16 @@ mod tests {
         pending.into_untyped().commit_ok(constant(0.2));
         host.update();
         expect(0.3);
+        right.set_listener_position_and_look_vector(Vec4::ZERO, Vec4::X);
+        let previous_basis = *right.context.state().listener().basis();
+        for look in [Vec4::W, Vec4::W + Vec4::Z * 1.0e-8] {
+            right.set_listener_position_and_look_vector(Vec4::new(2., 3., 4., 5.), look);
+            let state = right.context.state();
+            assert_eq!(state.listener().basis(), &previous_basis);
+            assert_eq!(state.listener().position(), Vector3::new(2., 8., 4.));
+            drop(state);
+            expect(0.3);
+        }
         left.remove_sound(second);
         right.sound_set_pitch_and_gain(first, 1., 0.);
         expect(0.3);

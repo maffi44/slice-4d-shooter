@@ -85,8 +85,8 @@ impl Engine
     }
 
 
-    /// One engine tick.
-    pub fn tick(&mut self)
+    /// Runs a complete tick and reports a failed mandatory root transition to the runner.
+    pub fn tick(&mut self) -> Result<(), String>
     {
         self.shared.pre_simulate();
         self.resource_system.update(self.shared.time.prev_frame_duration());
@@ -96,20 +96,31 @@ impl Engine
             root_world.simulate(&mut self.shared);
         }
 
-        // One message at a time: handling one needs `&mut self` (e.g. replacing the root world),
-        // so the world can't stay borrowed by an iterator. Oldest first; nothing is reallocated.
+        let result = self.process_root_messages();
+        self.shared.post_simulate();
+        result
+    }
+
+    fn process_root_messages(&mut self) -> Result<(), String>
+    {
+        // A successful transition replaces the root and its mailbox. Fetch each request from the current root.
         while let Some(message) = self.root_world.as_mut().and_then(|world| world.pop_outer_world_message())
         {
-            self.handle_outer_world_message(message);
+            self.handle_outer_world_message(message)?;
         }
-
-        self.shared.post_simulate();
+        Ok(())
     }
 
 
     pub fn quit_requested(&self) -> bool
     {
         self.quit_requested
+    }
+
+    fn save_settings_on_shutdown(&self)
+    {
+        self.shared.global_settings.save();
+        self.shared.runtime.block_on(self.shared.global_settings.flush());
     }
 
 
@@ -176,7 +187,7 @@ impl Engine
     }
 
 
-    fn handle_outer_world_message(&mut self, message: OuterWorldMessage)
+    fn handle_outer_world_message(&mut self, message: OuterWorldMessage) -> Result<(), String>
     {
         match message
         {
@@ -230,15 +241,15 @@ impl Engine
             }
             OuterWorldMessage::ReplaceRootWorld(descriptor) =>
             {
-                if let Err(error) = self.set_root_world(descriptor) {
-                    log::error!("Cannot replace root world: {error}");
-                }
+                self.set_root_world(descriptor)
+                    .map_err(|error| format!("Cannot replace root world: {error}"))?;
             }
-            // Only `QuitApplication` exits; a finished root world keeps running
+            // A finished root world keeps running
             // (issues/programming/root-world-finished/).
             OuterWorldMessage::WorldFinished => {}
             OuterWorldMessage::Specific(_) => {}
         }
+        Ok(())
     }
 
 
@@ -373,7 +384,7 @@ pub(crate) mod tests
         ] {
             engine.shared.input.keyboard_event(key, state, repeat);
         }
-        engine.tick();
+        engine.tick().unwrap();
         let dt = engine.shared.time.prev_frame_duration();
         let user = &engine.shared.global_settings.user;
         assert_eq!(user.screen_resolution_scale, 0.95);
@@ -383,7 +394,7 @@ pub(crate) mod tests
         assert!(!engine.quit_requested());
         engine.shared.input.keyboard_event(Escape, Pressed, false);
         engine.shared.input.keyboard_event(Escape, Released, false);
-        engine.tick();
+        engine.tick().unwrap();
         assert!(engine.quit_requested());
         assert_ne!(engine.shared.global_settings.user.shadows_enabled, initial_shadows);
     }
@@ -393,11 +404,11 @@ pub(crate) mod tests
     {
         let mut engine = Engine::new(loaded_headless_map(), None).unwrap();
 
-        engine.handle_outer_world_message(OuterWorldMessage::WorldFinished);
+        engine.handle_outer_world_message(OuterWorldMessage::WorldFinished).unwrap();
         assert!(!engine.quit_requested());
         assert!(engine.root_world.is_some());
 
-        engine.handle_outer_world_message(OuterWorldMessage::QuitApplication);
+        engine.handle_outer_world_message(OuterWorldMessage::QuitApplication).unwrap();
         assert!(engine.quit_requested());
     }
 }

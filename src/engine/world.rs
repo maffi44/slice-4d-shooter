@@ -47,7 +47,7 @@ pub struct World
     messenger: Messenger,
     physics: PhysicsSystem,
     time: WorldTimeSystem,
-    pub(super) graphics: Option<Box<WorldGraphics>>,
+    pub(super) graphics: Option<WorldGraphics>,
     audio: Option<WorldAudio>,
 }
 
@@ -133,11 +133,11 @@ pub enum OuterWorldMessage
     SaveUserSettings,
     /// Open an actor-selected link in the graphical host.
     OpenLink(&'static str),
-    /// Replace the root world with a prepared one. Root: the engine does it.
+    /// Replace the root with a prepared world. On failure the engine exits with the construction error.
     /// Nested: the owner may forward it to its own world's outer mailbox.
     ReplaceRootWorld(Arc<WorldDescriptor>),
     /// This world has finished its job; the owner may drop it. Root: ignored, the world keeps running;
-    /// only `QuitApplication` exits the application.
+    /// `QuitApplication` requests normal shutdown.
     #[allow(dead_code)] // nested-world API (issues/programming/engine-refactoring-world-isolation/), not used by the game yet
     WorldFinished,
     /// Game-specific messages for owner actors. The engine ignores them.
@@ -167,10 +167,10 @@ impl World
     {
         let physics = PhysicsSystem::new(descriptor);
 
-        let graphics = config.graphics.map(|view| Box::new(WorldGraphics {
+        let graphics = config.graphics.map(|view| WorldGraphics {
             render: WorldRenderSystem::new(descriptor, view, shared),
             ui: UISystem::default(),
-        }));
+        });
         let audio = config.audio.map(|_| WorldAudio::direct(
             shared.audio.as_ref().expect("validated audio host"),
             shared.global_settings.user.master_volume,
@@ -207,7 +207,7 @@ impl World
                 messenger: &mut self.messenger,
                 physics: &self.physics,
                 time: &self.time,
-                graphics: self.graphics.as_deref_mut(),
+                graphics: self.graphics.as_mut(),
                 audio: self.audio.as_mut(),
             };
 

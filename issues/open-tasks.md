@@ -16,6 +16,7 @@ Sorted by priority, then status group (awaiting review → decision pending → 
 | [Supply ordered input to each world simulation step](programming/world-systems-and-input/world-step-input/) | High | Complex | Open — design pending | 2026-12-02 | — |
 | [Route pointer and keyboard input to an embedded world](programming/world-systems-and-input/world-step-input/embedded-world-input/) | High | Complex | Open — design pending | 2026-12-02 | — |
 | [Select gameplay action bindings per world](programming/world-systems-and-input/world-step-input/world-action-bindings/) | High | Moderate | Open — design pending | 2026-12-02 | — |
+| [Run the headless engine in its own binary](programming/world-systems-and-input/headless-engine-binary/) | High | Complex | Open — design pending | 2026-12-03 | — |
 | [In-world 4D screens](programming/in-world-4d-screens/) | High | Very complex | Backlog — design pending | 2026-11-12 | — |
 | [Global allocator: keep, replace or remove?](programming/global-allocator/) | Normal | Moderate | Open — decision or implementation pending | 2026-11-13 | 12 |
 | [Engine tick scheduling](programming/engine-tick-rate/) | Normal | Moderate | Open — decision or implementation pending | 2026-11-13 | — |
@@ -72,6 +73,7 @@ Estimates cover the work and verification described in each task. Within each gr
 - [Construct worlds with different systems from one loaded descriptor](programming/world-systems-and-input/world-construction/world-presentation-preparation/)
 - [Supply ordered input to each world simulation step](programming/world-systems-and-input/world-step-input/)
 - [Route pointer and keyboard input to an embedded world](programming/world-systems-and-input/world-step-input/embedded-world-input/)
+- [Run the headless engine in its own binary](programming/world-systems-and-input/headless-engine-binary/)
 - [Do not silently ignore panics in background threads and tasks](programming/unobserved-panics/)
 - [Research surface presentation, frame pacing and graphics menu settings](programming/vsync-research/)
 - [Confine headless mode to engine startup](programming/headless-caller-contract/)

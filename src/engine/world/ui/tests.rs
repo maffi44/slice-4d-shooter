@@ -207,6 +207,46 @@ fn textbox_edits_preserve_unicode_character_order_and_caret() {
 }
 
 #[test]
+fn textbox_preserves_edits_and_selection_when_pending_font_wraps_the_text() {
+    use fyrox_ui::{
+        font::FontResource, formatted_text::WrapMode, message::{KeyCode, KeyboardModifiers, OsEvent},
+        text_box::TextBoxBuilder,
+    };
+    let size = Vector2::new(100., 100.);
+    let mut ui = UserInterface::new(size);
+    ui.render_mode = fyrox_ui::RenderMode::OnChanges;
+    let font = FontResource::new_pending(Default::default(), Default::default());
+    let field = TextBoxBuilder::new(WidgetBuilder::new().with_width(24.).with_height(100.))
+        .with_font(font.clone()).with_wrap(WrapMode::Letter).with_multiline(true)
+        .build(&mut ui.build_ctx());
+    let send = |ui: &mut UserInterface, message| {
+        ui.send(field, message);
+        while ui.poll_message_queue().processed_messages != 0 {}
+    };
+    ui.update(size, 0., &Default::default());
+    send(&mut ui, WidgetMessage::Text("абв".into()));
+    assert_eq!(ui[field].text(), "абв");
+    send(&mut ui, WidgetMessage::KeyDown(KeyCode::Enter));
+    send(&mut ui, WidgetMessage::Text("кошки".into()));
+    ui.process_os_event(&OsEvent::KeyboardModifiers(KeyboardModifiers { shift: true, ..Default::default() }));
+    send(&mut ui, WidgetMessage::KeyDown(KeyCode::ArrowLeft));
+    send(&mut ui, WidgetMessage::KeyDown(KeyCode::ArrowLeft));
+    ui.process_os_event(&OsEvent::KeyboardModifiers(Default::default()));
+    ui.update(size, 0., &Default::default());
+    assert_eq!(ui[field].text(), "абв\nкошки");
+    assert_eq!(ui[field].position_to_char_index_unclamped(*ui[field].caret_position), Some(7));
+
+    font.into_untyped().commit_ok(ui.default_font.data_ref().clone());
+    ui.update(size, 0., &Default::default());
+    ui.update(size, 0., &Default::default());
+    assert!(ui[field].formatted_text.borrow().get_lines().len() > 2);
+    assert!(!ui[field].formatted_text.borrow().get_glyphs().is_empty());
+    assert_eq!(ui[field].position_to_char_index_unclamped(*ui[field].caret_position), Some(7));
+    send(&mut ui, WidgetMessage::Text("ка".into()));
+    assert_eq!(ui[field].text(), "абв\nкошка");
+}
+
+#[test]
 fn cached_image_commands_follow_inherited_opacity() {
     let size = Vector2::new(80., 60.);
     let mut ui = UserInterface::new(size);

@@ -473,6 +473,24 @@ impl Debug for TextBox {
 crate::define_widget_deref!(TextBox);
 
 impl TextBox {
+    // Soft wrapping can change both selection endpoints when a font becomes ready.
+    fn rebuild_font_layout(&mut self) {
+        let mut text = self.formatted_text.borrow_mut();
+        let index = |pos| text.position_to_char_index_unclamped(pos).unwrap_or_default();
+        let caret = index(*self.caret_position);
+        let selection = self.selection_range.map(|r| (index(r.begin), index(r.end)));
+        text.waiting_for_font_layout = false;
+        text.layout_for_editor();
+        let position = |i| text.char_index_to_position(i).unwrap_or_default();
+        self.caret_position.set_value_and_mark_modified(position(caret));
+        self.selection_range.set_value_and_mark_modified(selection.map(|(begin, end)| {
+            SelectionRange { begin: position(begin), end: position(end) }
+        }));
+        drop(text);
+        self.ensure_caret_visible();
+        self.invalidate_layout();
+    }
+
     fn commit_if_changed(&mut self, ui: &mut UserInterface) {
         let formatted_text = self.formatted_text.borrow();
         let raw = formatted_text.get_raw_text();
@@ -648,7 +666,7 @@ impl TextBox {
         self.formatted_text
             .borrow_mut()
             .insert_char(c, position)
-            .measure_and_arrange();
+            .layout_for_editor();
         self.set_caret_position(
             self.char_index_to_position(position + 1)
                 .unwrap_or_default(),
@@ -673,7 +691,7 @@ impl TextBox {
             .unwrap_or_default();
         let mut text = self.formatted_text.borrow_mut();
         text.insert_str(&str, position);
-        text.measure_and_arrange();
+        text.layout_for_editor();
         drop(text);
         self.set_caret_position(
             self.char_index_to_position(position + str.chars().count())
@@ -696,7 +714,7 @@ impl TextBox {
         }
         let start = range.start;
         self.formatted_text.borrow_mut().remove_range(range);
-        self.formatted_text.borrow_mut().measure_and_arrange();
+        self.formatted_text.borrow_mut().layout_for_editor();
         self.selection_range.set_value_and_mark_modified(None);
         self.set_caret_position(self.char_index_to_position(start).unwrap_or_default());
         self.invalidate_layout();
@@ -709,6 +727,9 @@ impl TextBox {
 
     /// Returns current position the caret in the local coordinates.
     pub fn caret_local_position(&self) -> Vector2<f32> {
+        if self.formatted_text.borrow().waiting_for_font_layout {
+            return Vector2::zeros();
+        }
         self.formatted_text
             .borrow()
             .position_to_local(*self.caret_position)
@@ -784,7 +805,7 @@ impl TextBox {
 
             let mut text = self.formatted_text.borrow_mut();
             text.remove_at(position);
-            text.measure_and_arrange();
+            text.layout_for_editor();
             drop(text);
             self.invalidate_layout();
             self.on_text_changed(ui);
@@ -802,7 +823,7 @@ impl TextBox {
         }
         let start = range.start;
         self.formatted_text.borrow_mut().remove_range(range);
-        self.formatted_text.borrow_mut().measure_and_arrange();
+        self.formatted_text.borrow_mut().layout_for_editor();
         self.set_caret_position(self.char_index_to_position(start).unwrap_or_default());
         self.selection_range.set_value_and_mark_modified(None);
         self.invalidate_layout();
@@ -831,6 +852,9 @@ impl TextBox {
 
     /// Tries to map screen space position to a position in the text.
     pub fn screen_pos_to_text_pos(&self, screen_point: Vector2<f32>) -> Option<Position> {
+        if self.formatted_text.borrow().waiting_for_font_layout {
+            return None;
+        }
         // Transform given point into local space of the text box - this way calculations can be done
         // as usual, without a need for special math.
         let point_to_check = self
@@ -938,7 +962,7 @@ impl Control for TextBox {
             .borrow_mut()
             .set_super_sampling_scale(self.visual_max_scaling())
             .set_constraint(available_size)
-            .measure();
+            .measure_for_editor();
         let children_size = self.widget.measure_override(ui, available_size);
         text_size.sup(&children_size)
     }
@@ -959,6 +983,9 @@ impl Control for TextBox {
             None,
         );
 
+        if self.formatted_text.borrow().waiting_for_font_layout {
+            return;
+        }
         self.formatted_text
             .borrow_mut()
             .set_brush(self.widget.foreground());
@@ -1069,12 +1096,18 @@ impl Control for TextBox {
         let mut text = self.formatted_text.borrow_mut();
         let new_super_sampling_scale = self.visual_max_scaling();
         if new_super_sampling_scale != text.super_sampling_scale() {
-            text.set_super_sampling_scale(new_super_sampling_scale)
-                .measure_and_arrange();
+            text.set_super_sampling_scale(new_super_sampling_scale).layout_for_editor();
         }
     }
 
     fn update(&mut self, dt: f32, _ui: &mut UserInterface) {
+        let font_layout_ready = {
+            let text = self.formatted_text.borrow();
+            text.waiting_for_font_layout && text.are_fonts_loaded()
+        };
+        if font_layout_ready {
+            self.rebuild_font_layout();
+        }
         if self.has_focus {
             *self.blink_timer += dt;
             if *self.blink_timer >= *self.blink_interval {
@@ -1360,7 +1393,7 @@ impl Control for TextBox {
                                 text.set_text(new_text);
                                 drop(text);
                                 self.invalidate_layout();
-                                self.formatted_text.borrow_mut().measure_and_arrange();
+                                self.formatted_text.borrow_mut().layout_for_editor();
                                 self.on_text_changed(ui);
                             }
                         }
@@ -1376,7 +1409,7 @@ impl Control for TextBox {
                             if &text.get_font() != font {
                                 text.set_font(font.clone());
                                 drop(text);
-                                self.invalidate_layout();
+                                self.rebuild_font_layout();
                                 ui.try_send_response(message);
                             }
                         }

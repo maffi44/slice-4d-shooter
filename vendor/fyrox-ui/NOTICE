@@ -13,7 +13,9 @@ Slice local changes to the published graphical interface:
   layout on texture replacement or resize. draw.rs carries the measured extent
   in image commands so the renderer can keep the matching child-world output.
 - formatted_text.rs and text_box.rs preserve character indices across line
-  breaks, Unicode edits and selection replacement, including an empty layout.
+  breaks, Unicode edits and selection replacement. While fonts load the
+  editor tracks hard line breaks. When metrics arrive it restores the caret
+  and selection by character index in the newly wrapped text.
 
 Integration and regression tests live in the game crate. See
 issues/programming/fyrox-ui/ when updating the upstream version.

@@ -202,3 +202,7 @@ Verified on Linux in the uncommitted tree over `70f9a69`. The locked offline rel
 ## 2026-12-03 — Graphical regressions after world construction
 
 The migration removed the headless widget tree and its vendor patches. The native CTF widget assertions now run on a graphical child. The same scanner scenario checks contacts and outgoing messages on a graphical world and a simulation-only world. A graphical Unicode regression reproduced the empty-layout failure when the upstream text mapping was restored. The guard and the other graphical differences are recorded in [the UI stage](../world-systems-and-input/world-construction/optional-world-ui/) and the [vendor notice](../../../vendor/fyrox-ui/NOTICE). Overall acceptance remains with the [parent review](../world-systems-and-input/).
+
+## 2026-12-03 — Pending fonts in a graphical editor
+
+A graphical TextBox on 7ef0538 reversed Cyrillic input while its font was loading. The patch preserves logical character ranges until glyphs can be measured and remaps the caret and selection after wrapping. The [optional UI review](../world-systems-and-input/world-construction/optional-world-ui/) records the reproduction, fix and regression. The overall integration awaits author review.
