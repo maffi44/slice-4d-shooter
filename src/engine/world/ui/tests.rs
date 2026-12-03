@@ -37,51 +37,39 @@ impl Control for Probe {
 }
 
 #[test]
-fn both_interfaces_dispatch_changes_update_controls_and_retire_handles() {
+fn graphical_widgets_dispatch_changes_update_controls_and_retire_handles() {
     let size = Vector2::new(320.0, 200.0);
-    for (mut ui, graphical) in [
-        (UserInterface::new_headless(), false),
-        (UserInterface::new(size), true),
-    ] {
-        let size = if graphical { size } else { Vector2::zeros() };
-        let ctx = &mut ui.build_ctx();
-        let image =
-            ImageBuilder::new(WidgetBuilder::new().with_width(20.0).with_height(10.0)).build(ctx);
-        let higher = CanvasBuilder::new(WidgetBuilder::new()).build(ctx);
-        let widget = WidgetBuilder::new()
-            .with_need_update(true)
-            .with_children([higher.to_base::<UiNode>(), image.to_base::<UiNode>()])
-            .build(ctx);
-        let probe = ctx.add(Probe {
-            widget,
-            changes: Vec::new(),
-            updates: 0,
-        });
-        let owner = RcUiNodeHandle::new(probe, ui.sender());
-        ui.send(image, WidgetMessage::ZIndex(1));
-        ui.send(higher, WidgetMessage::ZIndex(2));
-        ui.send(image, WidgetMessage::Visibility(false));
-        ui.send(image, WidgetMessage::Visibility(true));
-        while ui.poll_message_queue().processed_messages != 0 {}
-        ui.update(size, 0.0, &Default::default());
-        assert_eq!(
-            ui[probe].children(),
-            &[image.to_base::<UiNode>(), higher.to_base::<UiNode>()]
-        );
-        assert_eq!(ui[probe].changes, [false, true]);
-        assert_eq!(ui[probe].updates, 1);
-        assert_eq!(
-            ui.measured_bounds(image.to_base::<UiNode>()).is_some(),
-            graphical
-        );
-        assert_eq!(
-            !ui.drawing_context.render_data.command_buffer.is_empty(),
-            graphical
-        );
-        drop(owner);
-        while ui.poll_message_queue().processed_messages != 0 {}
-        assert!(!ui.nodes().is_valid_handle(image.to_base::<UiNode>()));
-    }
+    let mut ui = UserInterface::new(size);
+    let ctx = &mut ui.build_ctx();
+    let image =
+        ImageBuilder::new(WidgetBuilder::new().with_width(20.0).with_height(10.0)).build(ctx);
+    let higher = CanvasBuilder::new(WidgetBuilder::new()).build(ctx);
+    let widget = WidgetBuilder::new()
+        .with_need_update(true)
+        .with_children([higher.to_base::<UiNode>(), image.to_base::<UiNode>()])
+        .build(ctx);
+    let probe = ctx.add(Probe {
+        widget,
+        changes: Vec::new(),
+        updates: 0,
+    });
+    let owner = RcUiNodeHandle::new(probe, ui.sender());
+    ui.send(image, WidgetMessage::ZIndex(1));
+    ui.send(higher, WidgetMessage::ZIndex(2));
+    ui.send(image, WidgetMessage::Visibility(false));
+    ui.send(image, WidgetMessage::Visibility(true));
+    while ui.poll_message_queue().processed_messages != 0 {}
+    ui.update(size, 0.0, &Default::default());
+    assert_eq!(
+        ui[probe].children(),
+        &[image.to_base::<UiNode>(), higher.to_base::<UiNode>()]
+    );
+    assert_eq!(ui[probe].changes, [false, true]);
+    assert_eq!(ui[probe].updates, 1);
+    assert!(!ui.drawing_context.render_data.command_buffer.is_empty());
+    drop(owner);
+    while ui.poll_message_queue().processed_messages != 0 {}
+    assert!(!ui.nodes().is_valid_handle(image.to_base::<UiNode>()));
 }
 
 #[test]
@@ -94,7 +82,7 @@ fn scaled_window_input_delivers_button_click_and_releases_focus() {
         dpi::{PhysicalPosition, PhysicalSize},
         event::{DeviceId, ElementState, MouseButton, WindowEvent},
     };
-    let mut system = super::UISystem::new(true);
+    let mut system = super::UISystem::default();
     let ui = system.widgets();
     let button = ButtonBuilder::new(
         WidgetBuilder::new()
@@ -160,69 +148,61 @@ fn scaled_window_input_delivers_button_click_and_releases_focus() {
 }
 
 #[test]
-fn textbox_edits_preserve_character_order_and_caret_in_both_modes() {
+fn textbox_edits_preserve_unicode_character_order_and_caret() {
     use fyrox_ui::{
         formatted_text::WrapMode,
         message::{KeyCode, KeyboardModifiers, OsEvent},
         text_box::TextBoxBuilder,
     };
     let size = Vector2::new(200., 80.);
-    for (mut ui, headless) in [
-        (UserInterface::new(size), false),
-        (UserInterface::new_headless(), true),
-    ] {
-        for wrap in [WrapMode::NoWrap, WrapMode::Letter, WrapMode::Word] {
-            let field =
-                TextBoxBuilder::new(WidgetBuilder::new().with_width(size.x).with_height(size.y))
-                    .with_wrap(wrap)
-                    .with_multiline(true)
-                    .build(&mut ui.build_ctx());
-            ui.update(size, 0., &Default::default());
-            let send = |ui: &mut UserInterface, message| {
-                ui.send(field, message);
-                while ui.poll_message_queue().processed_messages != 0 {}
-            };
-            send(&mut ui, WidgetMessage::Text("abc".into()));
-            assert_eq!(ui[field].text(), "abc");
+    let mut ui = UserInterface::new(size);
+    for wrap in [WrapMode::NoWrap, WrapMode::Letter, WrapMode::Word] {
+        let field =
+            TextBoxBuilder::new(WidgetBuilder::new().with_width(size.x).with_height(size.y))
+                .with_wrap(wrap)
+                .with_multiline(true)
+                .build(&mut ui.build_ctx());
+        ui.update(size, 0., &Default::default());
+        let send = |ui: &mut UserInterface, message| {
+            ui.send(field, message);
+            while ui.poll_message_queue().processed_messages != 0 {}
+        };
+        send(&mut ui, WidgetMessage::Text("abc".into()));
+        assert_eq!(ui[field].text(), "abc");
+        send(&mut ui, WidgetMessage::KeyDown(KeyCode::ArrowLeft));
+        send(&mut ui, WidgetMessage::Text("ёж".into()));
+        assert_eq!(ui[field].text(), "abёжc");
+        ui.process_os_event(&OsEvent::KeyboardModifiers(KeyboardModifiers {
+            shift: true,
+            ..Default::default()
+        }));
+        send(&mut ui, WidgetMessage::KeyDown(KeyCode::ArrowLeft));
+        ui.process_os_event(&OsEvent::KeyboardModifiers(Default::default()));
+        send(&mut ui, WidgetMessage::Text("λ".into()));
+        assert_eq!(ui[field].text(), "abёλc");
+        send(&mut ui, WidgetMessage::KeyDown(KeyCode::Backspace));
+        send(&mut ui, WidgetMessage::KeyDown(KeyCode::Enter));
+        send(&mut ui, WidgetMessage::Text("猫".into()));
+        assert_eq!(ui[field].text(), "abё\n猫c");
+        assert_eq!(
+            ui[field].position_to_char_index_unclamped(*ui[field].caret_position),
+            Some(5)
+        );
+        for _ in 0..2 {
             send(&mut ui, WidgetMessage::KeyDown(KeyCode::ArrowLeft));
-            send(&mut ui, WidgetMessage::Text("ёж".into()));
-            assert_eq!(ui[field].text(), "abёжc");
-            ui.process_os_event(&OsEvent::KeyboardModifiers(KeyboardModifiers {
-                shift: true,
-                ..Default::default()
-            }));
-            send(&mut ui, WidgetMessage::KeyDown(KeyCode::ArrowLeft));
-            ui.process_os_event(&OsEvent::KeyboardModifiers(Default::default()));
-            send(&mut ui, WidgetMessage::Text("λ".into()));
-            assert_eq!(ui[field].text(), "abёλc");
-            send(&mut ui, WidgetMessage::KeyDown(KeyCode::Backspace));
-            send(&mut ui, WidgetMessage::KeyDown(KeyCode::Enter));
-            send(&mut ui, WidgetMessage::Text("猫".into()));
-            assert_eq!(ui[field].text(), "abё\n猫c");
-            assert_eq!(
-                ui[field].position_to_char_index_unclamped(*ui[field].caret_position),
-                Some(5)
-            );
-            for _ in 0..2 {
-                send(&mut ui, WidgetMessage::KeyDown(KeyCode::ArrowLeft));
-            }
-            assert_eq!(
-                ui[field].position_to_char_index_unclamped(*ui[field].caret_position),
-                Some(3)
-            );
-            send(&mut ui, WidgetMessage::KeyDown(KeyCode::ArrowRight));
-            send(&mut ui, WidgetMessage::KeyDown(KeyCode::Backspace));
-            assert_eq!(ui[field].text(), "abё猫c");
-            send(&mut ui, WidgetMessage::KeyDown(KeyCode::End));
-            for _ in 0..5 {
-                send(&mut ui, WidgetMessage::KeyDown(KeyCode::Backspace));
-            }
-            assert!(ui[field].text().is_empty());
         }
         assert_eq!(
-            ui.default_font.clone().into_untyped().is_unloaded(),
-            headless
+            ui[field].position_to_char_index_unclamped(*ui[field].caret_position),
+            Some(3)
         );
+        send(&mut ui, WidgetMessage::KeyDown(KeyCode::ArrowRight));
+        send(&mut ui, WidgetMessage::KeyDown(KeyCode::Backspace));
+        assert_eq!(ui[field].text(), "abё猫c");
+        send(&mut ui, WidgetMessage::KeyDown(KeyCode::End));
+        for _ in 0..5 {
+            send(&mut ui, WidgetMessage::KeyDown(KeyCode::Backspace));
+        }
+        assert!(ui[field].text().is_empty());
     }
 }
 

@@ -61,8 +61,8 @@ fn get_random_vec4(range_min: f32, range_max: f32) -> Vec4
 
 pub struct TriggerOrb
 {
-    flag_captured_sound: Option<SoundBufferResource>,
-    get_score_sound: Option<SoundBufferResource>,
+    flag_captured_sound: SoundBufferResource,
+    get_score_sound: SoundBufferResource,
 
 
     transform: Transform,
@@ -137,10 +137,10 @@ impl TriggerOrb
         ];
 
         TriggerOrb {
-            flag_captured_sound: resources.load_media(
+            flag_captured_sound: resources.load(
                 crate::embedded_asset!("sounds/flag_captured.wav"), Retention::Session,
             ),
-            get_score_sound: resources.load_media(
+            get_score_sound: resources.load(
                 crate::embedded_asset!("sounds/get_score.wav"), Retention::Session,
             ),
 
@@ -168,7 +168,7 @@ impl TriggerOrb
     // pub fn set_flag_on_base_status(
     //     &mut self,
     //     effects_system: &mut EffectsSystem,
-    //     audio_system: &mut AudioSystem,
+    //     audio_system: Option<&WorldAudio>,
     //     messenger: &mut Messenger,
     // )
     // {
@@ -242,7 +242,7 @@ impl TriggerOrb
     //     captured_by: ActorID,
     //     messenger: &mut Messenger,
     //     effects_system: &mut EffectsSystem,
-    //     audio_system: &mut AudioSystem,
+    //     audio_system: Option<&WorldAudio>,
     // )
     // {
     //     self.area.clear_containing_colliders_list();
@@ -301,12 +301,12 @@ impl Actor for TriggerOrb
     fn tick(
         &mut self,
         world: &mut WorldContext,
-        shared: &mut EngineSharedSystems,
+        _shared: &mut EngineSharedSystems,
     )
     {
         let delta = world.time.delta();
         let messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
+        let audio_system = world.audio.as_deref();
 
         match self.status
         {
@@ -404,18 +404,20 @@ impl Actor for TriggerOrb
                         ]
                     );
                     
-                    audio_system.spawn_spatial_sound(
-                        &self.get_score_sound,
-                        1.0,
-                        1.0,
-                        false,
-                        true,
-                        Status::Playing,
-                        self.transform.get_position(),
-                        1.0,
-                        1.0,
-                        15.0
-                    );
+                    if let Some(audio) = audio_system {
+                        audio.spawn_spatial_sound(
+                            &self.get_score_sound,
+                            1.0,
+                            1.0,
+                            false,
+                            true,
+                            Status::Playing,
+                            self.transform.get_position(),
+                            1.0,
+                            1.0,
+                            15.0
+                        );
+                    }
                 }
             }
             _ => {}
@@ -533,10 +535,10 @@ impl Actor for TriggerOrb
         &mut self,
         message: &Message,
         world: &mut WorldContext,
-        shared: &mut EngineSharedSystems,
+        _shared: &mut EngineSharedSystems,
     ) {
         let messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
+        let audio_system = world.audio.as_deref();
 
         
         let from = message.from;
@@ -569,18 +571,20 @@ impl Actor for TriggerOrb
                             {
                                 self.status = TrggerOrbStatus::Captured(*player_id);
 
-                                audio_system.spawn_spatial_sound(
-                                    &self.flag_captured_sound,
-                                    1.0,
-                                    1.0,
-                                    false,
-                                    true,
-                                    Status::Playing,
-                                    self.transform.get_position(),
-                                    1.0,
-                                    1.0,
-                                    15.0
-                                );
+                                if let Some(audio) = audio_system {
+                                    audio.spawn_spatial_sound(
+                                        &self.flag_captured_sound,
+                                        1.0,
+                                        1.0,
+                                        false,
+                                        true,
+                                        Status::Playing,
+                                        self.transform.get_position(),
+                                        1.0,
+                                        1.0,
+                                        15.0
+                                    );
+                                }
                             }
                             
                             _ => {}

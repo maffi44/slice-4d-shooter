@@ -2,7 +2,7 @@
 // Copyright (C) 2023-2026  Timofei Molokov
 
 use crate::actor::hud::{HudPart, HudView};
-use crate::engine::shared_systems::audio::AudioSystem;
+use crate::engine::world::audio::WorldAudio;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
 use fyrox_sound::buffer::SoundBufferResource;
 use crate::actor::session_controller::send_to_session_controller;
@@ -67,8 +67,8 @@ pub const SHOTGUN_SHOTS_SPREAD_ALONG_W: f32 = 0.175;
 const SHOTGUN_COOLING_SPEED: f32 = 40.0;
 
 pub struct Shotgun {
-    shotgun_shot_sound: Option<SoundBufferResource>,
-    shotgun_shot_impact_sound: Option<SoundBufferResource>,
+    shotgun_shot_sound: SoundBufferResource,
+    shotgun_shot_impact_sound: SoundBufferResource,
 
     temperature: f32,
     shooted_from_pivot_point_dir: Vec4,
@@ -84,10 +84,10 @@ impl Shotgun {
     ) -> Self {
 
         Shotgun {
-            shotgun_shot_sound: resources.load_media(
+            shotgun_shot_sound: resources.load(
                 crate::embedded_asset!("sounds/shotgun_shot.wav"), Retention::Session,
             ),
-            shotgun_shot_impact_sound: resources.load_media(
+            shotgun_shot_impact_sound: resources.load(
                 crate::embedded_asset!("sounds/shotgun_shot_impact.wav"), Retention::Session,
             ),
 
@@ -103,7 +103,7 @@ impl Shotgun {
         player: &mut PlayerInnerState,
         _screen_effects: &mut PlayerScreenEffects,
         physic_system: &PhysicsSystem,
-        audio_system: &mut AudioSystem,
+        audio_system: Option<&WorldAudio>,
         messenger: &mut Messenger,
     )
     {
@@ -194,8 +194,8 @@ impl Device for Shotgun {
         screen_effects: &mut PlayerScreenEffects,
         input: &ActionsFrameState,
         physic_system: &PhysicsSystem,
-        audio_system: &mut AudioSystem,
-        ui_system: &mut HudView,
+        audio_system: Option<&WorldAudio>,
+        ui_system: &mut Option<HudView>,
         messenger: &mut Messenger,
         delta: f32,
     ) {
@@ -213,17 +213,19 @@ impl Device for Shotgun {
             }
         }
 
-        let bar = match player.team {
-            Team::Red => ui_system.part(HudPart::ShotgunBarRed),
-            Team::Blue => ui_system.part(HudPart::ShotgunBarBlue),
-        };
+        if let Some(ui_system) = ui_system {
+            let bar = match player.team {
+                Team::Red => ui_system.part(HudPart::ShotgunBarRed),
+                Team::Blue => ui_system.part(HudPart::ShotgunBarBlue),
+            };
 
-        let value = {
-            (self.temperature / MAX_TEMPERTURE)
-                .clamp(0.0, 1.0)
-        };
+            let value = {
+                (self.temperature / MAX_TEMPERTURE)
+                    .clamp(0.0, 1.0)
+            };
 
-        bar.set_bar_value(value);
+            bar.set_bar_value(value);
+        }
 
         self.cool_shotgun(delta);
 
@@ -235,8 +237,8 @@ impl Device for Shotgun {
             _player: &mut PlayerInnerState,
             _input: &ActionsFrameState,
             _physic_system: &PhysicsSystem,
-            _audio_system: &mut AudioSystem,
-            _ui_system: &mut HudView,
+            _audio_system: Option<&WorldAudio>,
+            _ui_system: &mut Option<HudView>,
             _messenger: &mut Messenger,
             _delta: f32,
         ) {
@@ -249,24 +251,26 @@ impl Device for Shotgun {
             player: &mut PlayerInnerState,
             _input: &ActionsFrameState,
             _physic_system: &PhysicsSystem,
-            _audio_system: &mut AudioSystem,
-            ui_system: &mut HudView,
+            _audio_system: Option<&WorldAudio>,
+            ui_system: &mut Option<HudView>,
             _messenger: &mut Messenger,
             delta: f32,
         ) {
             self.cool_shotgun(delta);
 
-            let bar = match player.team {
-                Team::Red => ui_system.part(HudPart::ShotgunBarRed),
-                Team::Blue => ui_system.part(HudPart::ShotgunBarBlue),
-            };
+            if let Some(ui_system) = ui_system {
+                let bar = match player.team {
+                    Team::Red => ui_system.part(HudPart::ShotgunBarRed),
+                    Team::Blue => ui_system.part(HudPart::ShotgunBarBlue),
+                };
 
-            let value = {
-                (self.temperature / MAX_TEMPERTURE)
-                    .clamp(0.0, 1.0)
-            };
+                let value = {
+                    (self.temperature / MAX_TEMPERTURE)
+                        .clamp(0.0, 1.0)
+                };
 
-            bar.set_bar_value(value);
+                bar.set_bar_value(value);
+            }
     }
 
     fn deactivate(
@@ -274,12 +278,13 @@ impl Device for Shotgun {
         _player_id: ActorID,
         _player: &mut PlayerInnerState,
         _physic_system: &PhysicsSystem,
-        _audio_system: &mut AudioSystem,
-        ui_system: &mut HudView,
+        _audio_system: Option<&WorldAudio>,
+        ui_system: &mut Option<HudView>,
         _messenger: &mut Messenger,
         _screen_effects: &mut PlayerScreenEffects,
     ) {
 
+        let Some(ui_system) = ui_system else { return };
         let bar = ui_system.part(HudPart::ShotgunBarRed);
 
         bar.set_visibility(false);
@@ -298,11 +303,12 @@ impl Device for Shotgun {
         _player_id: ActorID,
         player: &mut PlayerInnerState,
         _physic_system: &PhysicsSystem,
-        _audio_system: &mut AudioSystem,
-        ui_system: &mut HudView,
+        _audio_system: Option<&WorldAudio>,
+        ui_system: &mut Option<HudView>,
         _messenger: &mut Messenger,
     )
     {
+        let Some(ui_system) = ui_system else { return };
         let img = ui_system.part(HudPart::ShotgunImage);
 
         img.set_visibility(true);

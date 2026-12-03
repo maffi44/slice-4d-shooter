@@ -3,7 +3,7 @@
 
 //! Game artwork and viewport-relative placement shared by the playable actors.
 mod artwork;
-use crate::engine::shared_systems::resources::ResourceLoader;
+use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
 pub use artwork::HudPart;
 use fyrox_core::{
     algebra::{Vector2, Vector4},
@@ -243,8 +243,8 @@ impl ActorHud {
             .flat_map(|group| group.iter())
             .map(|spec| PreparedSprite {
                 spec,
-                image: spec.image.map(|key| resources.hud_texture(key)),
-                mask: spec.mask.map(|(key, _)| resources.hud_texture(key)),
+                image: spec.image.map(|key| resources.load(key, Retention::WhileUsed)),
+                mask: spec.mask.map(|(key, _)| resources.load(key, Retention::WhileUsed)),
             })
             .collect();
         Self {
@@ -266,17 +266,18 @@ impl ActorHud {
         Self::prepare(resources, &[artwork::SESSION])
     }
 
-    pub fn attach(&mut self, ui: &mut UserInterface, name: &str, layer: usize) {
+    pub fn attach(&mut self, ui: Option<&mut UserInterface>, name: &str, layer: usize) {
+        let prepared = std::mem::take(&mut self.prepared);
+        let Some(ui) = ui else { return };
         let ctx = &mut ui.build_ctx();
-        let count = self
-            .prepared
+        let count = prepared
             .iter()
             .map(|sprite| sprite.spec.part as usize + 1)
             .max()
             .unwrap_or(0);
         let mut handles = vec![Handle::NONE; count];
         let mut roots = Vec::new();
-        for PreparedSprite { spec, image, mask } in std::mem::take(&mut self.prepared) {
+        for PreparedSprite { spec, image, mask } in prepared {
             let mut widget = WidgetBuilder::new()
                 .with_name(&format!("{:?}", spec.part))
                 .with_visibility(spec.visible)
@@ -336,7 +337,8 @@ impl ActorHud {
         id: super::ActorID,
         world: &mut crate::engine::world::WorldContext,
     ) {
-        self.attach(world.ui.widgets(), "Player HUD", 0);
+        self.attach(world.graphics.as_deref_mut().map(|g| g.ui.widgets()), "Player HUD", 0);
+        if self.root.is_none() { return; }
         world.messenger.send_broadcast_message(super::Message {
             from: id,
             remote_sender: false,
@@ -366,6 +368,10 @@ impl ActorHud {
         }
         true
     }
+    pub fn world_view<'a>(&self, graphics: Option<&'a mut crate::engine::world::WorldGraphics>) -> Option<HudView<'a>> {
+        graphics.map(|graphics| self.view(graphics.ui.widgets()))
+    }
+
     pub fn view<'a>(&self, ui: &'a mut UserInterface) -> HudView<'a> {
         HudView {
             handles: self.handles.clone(),

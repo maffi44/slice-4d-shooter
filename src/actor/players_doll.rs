@@ -1,7 +1,7 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
-use crate::engine::shared_systems::audio::AudioSystem;
+use crate::engine::world::audio::WorldAudio;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
 use fyrox_sound::buffer::SoundBufferResource;
 use crate::actor::main_player::constants::*;
@@ -12,8 +12,7 @@ use crate::actor::session_controller::send_to_session_controller;
 use crate::engine::shared_systems::net::Reliability;
 use crate::engine::world::effects;
 
-use fyrox_core::pool::Handle;
-use fyrox_sound::source::SoundSource;
+use crate::engine::world::audio::SoundHandle;
 use glam::{FloatExt, Vec3, Vec4};
 
 use net_protocol::gameplay::{
@@ -80,17 +79,17 @@ impl PlayerDollInputState {
 
 
 pub struct PlayerDoll {
-    anti_projection_mode_enabled_sound: Option<SoundBufferResource>,
-    holegun_charging_sound: Option<SoundBufferResource>,
-    holegun_shot_sound: Option<SoundBufferResource>,
-    machinegun_shot_sound: Option<SoundBufferResource>,
-    obstacle_gun_shot_sound: Option<SoundBufferResource>,
-    player_death_signal_sound: Option<SoundBufferResource>,
-    player_hit_signal_sound: Option<SoundBufferResource>,
-    player_respawned_sound: Option<SoundBufferResource>,
-    scanner_sound_sound: Option<SoundBufferResource>,
-    shotgun_shot_sound: Option<SoundBufferResource>,
-    shotgun_shot_impact_sound: Option<SoundBufferResource>,
+    anti_projection_mode_enabled_sound: SoundBufferResource,
+    holegun_charging_sound: SoundBufferResource,
+    holegun_shot_sound: SoundBufferResource,
+    machinegun_shot_sound: SoundBufferResource,
+    obstacle_gun_shot_sound: SoundBufferResource,
+    player_death_signal_sound: SoundBufferResource,
+    player_hit_signal_sound: SoundBufferResource,
+    player_respawned_sound: SoundBufferResource,
+    scanner_sound_sound: SoundBufferResource,
+    shotgun_shot_sound: SoundBufferResource,
+    shotgun_shot_impact_sound: SoundBufferResource,
 
 
     team: Team,
@@ -113,7 +112,7 @@ pub struct PlayerDoll {
     need_to_die_slowly: bool,
     die_slowly_timer: f32,
 
-    holegun_charge_sound: Option<Option<Handle<SoundSource>>>,
+    holegun_charge_sound: Option<SoundHandle>,
     radius: f32,
     my_color: Vec3,
 
@@ -292,37 +291,37 @@ impl PlayerDoll {
         };
 
         PlayerDoll {
-            anti_projection_mode_enabled_sound: resources.load_media(
+            anti_projection_mode_enabled_sound: resources.load(
                 crate::embedded_asset!("sounds/anti_projection_mode_enabled.wav"), Retention::Session,
             ),
-            holegun_charging_sound: resources.load_media(
+            holegun_charging_sound: resources.load(
                 crate::embedded_asset!("sounds/holegun_charging.wav"), Retention::Session,
             ),
-            holegun_shot_sound: resources.load_media(
+            holegun_shot_sound: resources.load(
                 crate::embedded_asset!("sounds/holegun_shot.wav"), Retention::Session,
             ),
-            machinegun_shot_sound: resources.load_media(
+            machinegun_shot_sound: resources.load(
                 crate::embedded_asset!("sounds/machinegun_shot.wav"), Retention::Session,
             ),
-            obstacle_gun_shot_sound: resources.load_media(
+            obstacle_gun_shot_sound: resources.load(
                 crate::embedded_asset!("sounds/obstacle_gun_shot.wav"), Retention::Session,
             ),
-            player_death_signal_sound: resources.load_media(
+            player_death_signal_sound: resources.load(
                 crate::embedded_asset!("sounds/player_death_signal.wav"), Retention::Session,
             ),
-            player_hit_signal_sound: resources.load_media(
+            player_hit_signal_sound: resources.load(
                 crate::embedded_asset!("sounds/player_hit_signal.wav"), Retention::Session,
             ),
-            player_respawned_sound: resources.load_media(
+            player_respawned_sound: resources.load(
                 crate::embedded_asset!("sounds/player_respawned.wav"), Retention::Session,
             ),
-            scanner_sound_sound: resources.load_media(
+            scanner_sound_sound: resources.load(
                 crate::embedded_asset!("sounds/scanner_sound.wav"), Retention::Session,
             ),
-            shotgun_shot_sound: resources.load_media(
+            shotgun_shot_sound: resources.load(
                 crate::embedded_asset!("sounds/shotgun_shot.wav"), Retention::Session,
             ),
-            shotgun_shot_impact_sound: resources.load_media(
+            shotgun_shot_impact_sound: resources.load(
                 crate::embedded_asset!("sounds/shotgun_shot_impact.wav"), Retention::Session,
             ),
 
@@ -357,7 +356,7 @@ impl PlayerDoll {
 
 
 
-    fn die_immediately(&mut self, messenger: &mut Messenger, audio_system: &mut AudioSystem) {
+    fn die_immediately(&mut self, messenger: &mut Messenger, audio_system: Option<&WorldAudio>) {
         if self.is_alive {
 
             self.w_scanner_enable = false;
@@ -375,7 +374,7 @@ impl PlayerDoll {
 
 
 
-    fn play_die_effects(&mut self, messenger: &mut Messenger, audio_system: &mut AudioSystem) {
+    fn play_die_effects(&mut self, messenger: &mut Messenger, audio_system: Option<&WorldAudio>) {
         let players_death_explode = PlayersDeathExplosion::new(
             self.get_transform().get_position(),
             self.team
@@ -390,30 +389,33 @@ impl PlayerDoll {
             }
         );
 
-        audio_system.spawn_spatial_sound(
-            &self.player_death_signal_sound,
-            0.8,
-            1.5,
-            false,
-            true,
-            fyrox_sound::source::Status::Playing,
-            self.transform.get_position(),
-            2.0,
-            1.0,
-            50.0
-        );
-
-        audio_system.spawn_non_spatial_sound(
-            &self.player_death_signal_sound,
-            1.0,
-            1.3,
-            false,
-            true,
-            fyrox_sound::source::Status::Playing,
-        );
+        if let Some(audio) = audio_system {
+            audio.spawn_spatial_sound(
+                &self.player_death_signal_sound,
+                0.8,
+                1.5,
+                false,
+                true,
+                fyrox_sound::source::Status::Playing,
+                self.transform.get_position(),
+                2.0,
+                1.0,
+                50.0
+            );
+            audio.spawn_non_spatial_sound(
+                &self.player_death_signal_sound,
+                1.0,
+                1.3,
+                false,
+                true,
+                fyrox_sound::source::Status::Playing,
+            );
+        }
 
         if let Some(handle) = self.holegun_charge_sound.take() {
-            audio_system.remove_sound(handle);
+            if let Some(audio) = audio_system {
+                audio.remove_sound(Some(handle));
+            }
         }
     }
 
@@ -440,21 +442,23 @@ impl PlayerDoll {
         velocity: Vec4,
         team: Team,
         physics_system: &PhysicsSystem,
-        audio_system: &mut AudioSystem,
+        audio_system: Option<&WorldAudio>,
         messenger: &mut Messenger,
     ) {
-        audio_system.spawn_spatial_sound(
-            &self.player_respawned_sound,
-            1.0,
-            1.0,
-            false,
-            true,
-            fyrox_sound::source::Status::Playing,
-            transform.get_position(),
-            1.5,
-            1.0,
-            50.0
-        );
+        if let Some(audio) = audio_system {
+            audio.spawn_spatial_sound(
+                &self.player_respawned_sound,
+                1.0,
+                1.0,
+                false,
+                true,
+                fyrox_sound::source::Status::Playing,
+                transform.get_position(),
+                1.5,
+                1.0,
+                50.0
+            );
+        }
         
 
         let collider_radius = self.interpolating_model[0].radius;
@@ -496,7 +500,7 @@ impl PlayerDoll {
     }
 
 
-    fn extrapolate_interpolatating_model_target(&mut self, delta: f32, _audio_system: &mut AudioSystem)
+    fn extrapolate_interpolatating_model_target(&mut self, delta: f32, _audio_system: Option<&WorldAudio>)
     {
         let movement_vec = if self.player_doll_for_2d_3d_example
         {
@@ -667,11 +671,11 @@ impl Actor for PlayerDoll {
         &mut self,
         message: &Message,
         world: &mut WorldContext,
-        shared: &mut EngineSharedSystems,
+        _shared: &mut EngineSharedSystems,
     ) {
         let physics_system = world.physics;
         let messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
+        let audio_system = world.audio.as_deref();
 
         let from = message.from;
 
@@ -794,18 +798,20 @@ impl Actor for PlayerDoll {
                             {
                                 self.anti_projection_mode_enabled_timer = main_player::ANTI_PROJECTION_MODE_DURATION;
 
-                                audio_system.spawn_spatial_sound(
-                                    &self.anti_projection_mode_enabled_sound,
-                                    0.68,
-                                    1.0,
-                                    false,
-                                    true,
-                                    fyrox_sound::source::Status::Playing,
-                                    self.transform.get_position(),
-                                    1.0,
-                                    1.0,
-                                    50.0
-                                );
+                                if let Some(audio) = audio_system {
+                                    audio.spawn_spatial_sound(
+                                        &self.anti_projection_mode_enabled_sound,
+                                        0.68,
+                                        1.0,
+                                        false,
+                                        true,
+                                        fyrox_sound::source::Status::Playing,
+                                        self.transform.get_position(),
+                                        1.0,
+                                        1.0,
+                                        50.0
+                                    );
+                                }
                             }
 
                             PlayerMessage::YouWasScanned => {},
@@ -914,14 +920,16 @@ impl Actor for PlayerDoll {
                                         }
                                     );
                                     
-                                    audio_system.spawn_non_spatial_sound(
-                                        &self.player_hit_signal_sound,
-                                        0.14.lerp(0.22, (*damage as f32 / PLAYER_MAX_HP as f32).clamp(0.0, 1.0)),
-                                        1.0,
-                                        false,
-                                        true,
-                                        fyrox_sound::source::Status::Playing
-                                    );                         
+                                    if let Some(audio) = audio_system {
+                                        audio.spawn_non_spatial_sound(
+                                            &self.player_hit_signal_sound,
+                                            0.14.lerp(0.22, (*damage as f32 / PLAYER_MAX_HP as f32).clamp(0.0, 1.0)),
+                                            1.0,
+                                            false,
+                                            true,
+                                            fyrox_sound::source::Status::Playing
+                                        );
+                                    }
                                 }
                             }
 
@@ -957,18 +965,20 @@ impl Actor for PlayerDoll {
                                     }
                                 );
 
-                                audio_system.spawn_spatial_sound(
-                                    &self.scanner_sound_sound,
-                                    0.7,
-                                    1.0,
-                                    false,
-                                    true,
-                                    fyrox_sound::source::Status::Playing,
-                                    self.transform.get_position(),
-                                    1.0,
-                                    1.0,
-                                    50.0
-                                );
+                                if let Some(audio) = audio_system {
+                                    audio.spawn_spatial_sound(
+                                        &self.scanner_sound_sound,
+                                        0.7,
+                                        1.0,
+                                        false,
+                                        true,
+                                        fyrox_sound::source::Status::Playing,
+                                        self.transform.get_position(),
+                                        1.0,
+                                        1.0,
+                                        50.0
+                                    );
+                                }
                             },
 
                             PlayersDollMessage::SpawnShotgunShot(
@@ -1045,7 +1055,7 @@ impl Actor for PlayerDoll {
                     
                                     self.volume_area.push(volume_area);
 
-                                    self.holegun_charge_sound = Some(audio_system.spawn_spatial_sound(
+                                    self.holegun_charge_sound = audio_system.and_then(|audio| audio.spawn_spatial_sound(
                                         &self.holegun_charging_sound,
                                         0.08,
                                         1.0,
@@ -1090,21 +1100,25 @@ impl Actor for PlayerDoll {
                                 self.charging_time = 0.0;
 
                                 if let Some(handle) = self.holegun_charge_sound.take() {
-                                    audio_system.remove_sound(handle);
+                                    if let Some(audio) = audio_system {
+                                        audio.remove_sound(Some(handle));
+                                    }
                                 }
 
-                                audio_system.spawn_spatial_sound(
-                                    &self.holegun_shot_sound,
-                                    0.08,
-                                    1.0,
-                                    false,
-                                    true,
-                                    fyrox_sound::source::Status::Playing,
-                                    self.transform.get_position(),
-                                    1.0,
-                                    1.0,
-                                    50.0
-                                );
+                                if let Some(audio) = audio_system {
+                                    audio.spawn_spatial_sound(
+                                        &self.holegun_shot_sound,
+                                        0.08,
+                                        1.0,
+                                        false,
+                                        true,
+                                        fyrox_sound::source::Status::Playing,
+                                        self.transform.get_position(),
+                                        1.0,
+                                        1.0,
+                                        50.0
+                                    );
+                                }
 
                                 let shooted_from = self.transform.get_position() + self.transform.get_rotation() * self.weapon_shooting_point;
 
@@ -1144,21 +1158,25 @@ impl Actor for PlayerDoll {
                                 self.charging_time = 0.0;
 
                                 if let Some(handle) = self.holegun_charge_sound.take() {
-                                    audio_system.remove_sound(handle);
+                                    if let Some(audio) = audio_system {
+                                        audio.remove_sound(Some(handle));
+                                    }
                                 }
 
-                                audio_system.spawn_spatial_sound(
-                                    &self.obstacle_gun_shot_sound,
-                                    0.9,
-                                    0.9,
-                                    false,
-                                    true,
-                                    fyrox_sound::source::Status::Playing,
-                                    self.transform.get_position(),
-                                    1.0,
-                                    1.0,
-                                    50.0
-                                );
+                                if let Some(audio) = audio_system {
+                                    audio.spawn_spatial_sound(
+                                        &self.obstacle_gun_shot_sound,
+                                        0.9,
+                                        0.9,
+                                        false,
+                                        true,
+                                        fyrox_sound::source::Status::Playing,
+                                        self.transform.get_position(),
+                                        1.0,
+                                        1.0,
+                                        50.0
+                                    );
+                                }
 
                                 let shooted_from = self.transform.get_position() + self.transform.get_rotation() * self.weapon_shooting_point;
 
@@ -1198,21 +1216,25 @@ impl Actor for PlayerDoll {
                                 self.charging_time = 0.0;
 
                                 if let Some(handle) = self.holegun_charge_sound.take() {
-                                    audio_system.remove_sound(handle);
+                                    if let Some(audio) = audio_system {
+                                        audio.remove_sound(Some(handle));
+                                    }
                                 }
 
-                                audio_system.spawn_spatial_sound(
-                                    &self.holegun_shot_sound,
-                                    0.08,
-                                    1.0,
-                                    false,
-                                    true,
-                                    fyrox_sound::source::Status::Playing,
-                                    self.transform.get_position(),
-                                    1.0,
-                                    1.0,
-                                    50.0
-                                );
+                                if let Some(audio) = audio_system {
+                                    audio.spawn_spatial_sound(
+                                        &self.holegun_shot_sound,
+                                        0.08,
+                                        1.0,
+                                        false,
+                                        true,
+                                        fyrox_sound::source::Status::Playing,
+                                        self.transform.get_position(),
+                                        1.0,
+                                        1.0,
+                                        50.0
+                                    );
+                                }
 
                                 let shooted_from = self.transform.get_position() + self.transform.get_rotation() * self.weapon_shooting_point;
 
@@ -1244,18 +1266,20 @@ impl Actor for PlayerDoll {
                             PlayersDollMessage::SpawnMachineGunShot(position, it_is_miss) => {
                                 let shooted_from = self.transform.get_position() + self.transform.get_rotation() * self.weapon_shooting_point;
 
-                                audio_system.spawn_spatial_sound(
-                                    &self.machinegun_shot_sound,
-                                    0.17,
-                                    1.0,
-                                    false,
-                                    true,
-                                    fyrox_sound::source::Status::Playing,
-                                    self.transform.get_position(),
-                                    1.0,
-                                    1.0,
-                                    50.0
-                                );
+                                if let Some(audio) = audio_system {
+                                    audio.spawn_spatial_sound(
+                                        &self.machinegun_shot_sound,
+                                        0.17,
+                                        1.0,
+                                        false,
+                                        true,
+                                        fyrox_sound::source::Status::Playing,
+                                        self.transform.get_position(),
+                                        1.0,
+                                        1.0,
+                                        50.0
+                                    );
+                                }
 
                                 let machinegun_shot = MachinegunShot::new(
                                     *position,
@@ -1397,21 +1421,23 @@ impl Actor for PlayerDoll {
     fn tick(
         &mut self,
         world: &mut WorldContext,
-        shared: &mut EngineSharedSystems,
+        _shared: &mut EngineSharedSystems,
     ) {
         let delta = world.time.delta();
         let messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
+        let audio_system = world.audio.as_deref();
 
         if self.is_alive {
 
             self.process_player_doll_w_scanner(delta);
 
             if let Some(handle) = &self.holegun_charge_sound {
-                audio_system.sound_set_position(
-                    handle.clone(),
-                    self.transform.get_position()
-                );
+                if let Some(audio) = audio_system {
+                    audio.sound_set_position(
+                        Some(*handle),
+                        self.transform.get_position()
+                    );
+                }
             }
             
             if !self.volume_area.is_empty() {

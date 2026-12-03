@@ -625,12 +625,6 @@ struct DoubleClickEntry {
 
 struct Clipboard(Option<RefCell<ClipboardContext>>);
 
-impl Clipboard {
-    fn for_interface(headless: bool) -> Self {
-        Self(if headless { None } else { ClipboardContext::new().ok().map(RefCell::new) })
-    }
-}
-
 impl Debug for Clipboard {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         write!(f, "Clipboard")
@@ -726,8 +720,6 @@ pub struct UserInterface {
     methods_registry: WidgetMethodsRegistry,
     #[reflect(hidden)]
     clipboard: Clipboard,
-    #[reflect(hidden)]
-    headless: bool,
     #[reflect(hidden)]
     layout_events_receiver: Receiver<LayoutEvent>,
     #[reflect(hidden)]
@@ -874,8 +866,7 @@ impl Clone for UserInterface {
             cursor_icon: self.cursor_icon,
             active_tooltip: self.active_tooltip.clone(),
             methods_registry: self.methods_registry.clone(),
-            headless: self.headless,
-            clipboard: Clipboard::for_interface(self.headless),
+            clipboard: Clipboard(ClipboardContext::new().ok().map(RefCell::new)),
             layout_events_receiver,
             layout_events_sender,
             z_index_update_set: self.z_index_update_set.clone(),
@@ -1181,21 +1172,6 @@ impl UserInterface {
         receiver: Receiver<UiMessage>,
         screen_size: Vector2<f32>,
     ) -> UserInterface {
-        Self::with_presentation(sender, receiver, screen_size, false)
-    }
-
-    /// Creates an ordinary widget graph without a native clipboard or drawing destination.
-    pub fn new_headless() -> UserInterface {
-        let (sender, receiver) = mpsc::channel();
-        Self::with_presentation(sender, receiver, Vector2::zeros(), true)
-    }
-
-    fn with_presentation(
-        sender: Sender<UiMessage>,
-        receiver: Receiver<UiMessage>,
-        screen_size: Vector2<f32>,
-        headless: bool,
-    ) -> UserInterface {
         let (layout_events_sender, layout_events_receiver) = mpsc::channel();
         let style = DEFAULT_STYLE.resource.clone();
         let mut ui = UserInterface {
@@ -1221,12 +1197,11 @@ impl UserInterface {
             cursor_icon: Default::default(),
             active_tooltip: Default::default(),
             methods_registry: Default::default(),
-            headless,
-            clipboard: Clipboard::for_interface(headless),
+            clipboard: Clipboard(ClipboardContext::new().ok().map(RefCell::new)),
             layout_events_receiver,
             layout_events_sender,
             z_index_update_set: Default::default(),
-            default_font: if headless { font::BUILT_IN_FONT_UUID.into() } else { BUILT_IN_FONT.resource() },
+            default_font: BUILT_IN_FONT.resource(),
             double_click_entries: Default::default(),
             double_click_time_slice: 0.5, // 500 ms is standard in most operating systems.
             tooltip_appear_delay: 0.55,
@@ -1372,13 +1347,6 @@ impl UserInterface {
         }
     }
 
-    /// Bounds from a completed layout in the coordinate system of this interface.
-    pub fn measured_bounds(&self, handle: Handle<UiNode>) -> Option<Rect<f32>> {
-        let node = self.nodes.try_borrow(handle).ok()?;
-        (!self.headless && node.is_globally_visible() && node.is_arrange_valid())
-            .then(|| node.screen_bounds())
-    }
-
     pub fn screen_size(&self) -> Vector2<f32> {
         self.screen_size
     }
@@ -1390,8 +1358,6 @@ impl UserInterface {
     fn handle_layout_events(&mut self, data: &mut VisualTransformUpdateData) {
         while let Ok(layout_event) = self.layout_events_receiver.try_recv() {
             match layout_event {
-                LayoutEvent::MeasurementInvalidated(_) | LayoutEvent::ArrangementInvalidated(_)
-                | LayoutEvent::VisualInvalidated(_) | LayoutEvent::TransformChanged(_) if self.headless => (),
                 LayoutEvent::MeasurementInvalidated(node) => {
                     invalidate_recursive_up(&self.nodes, node, |node_ref| {
                         node_ref.measure_valid.set(false);
@@ -1479,13 +1445,6 @@ impl UserInterface {
     pub fn update_layout(&mut self, screen_size: Vector2<f32>) {
         self.screen_size = screen_size;
 
-        if self.headless {
-            self.handle_layout_events(&mut VisualTransformUpdateData {
-                roots: Default::default(), visited: Vec::new(),
-            });
-            return;
-        }
-
         let mut data = VisualTransformUpdateData {
             roots: Default::default(),
             visited: vec![false; self.nodes.get_capacity() as usize],
@@ -1541,11 +1500,6 @@ impl UserInterface {
                 self.nodes.put_back(ticket, node);
             }
             self.methods_registry.on_update = update_subs;
-        }
-
-        if self.headless {
-            self.update_layout(screen_size);
-            return;
         }
 
         self.update_tooltips(dt);

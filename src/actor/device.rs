@@ -15,7 +15,7 @@ use crate::{
         main_player::player_inner_state::PlayerInnerState,
         ActorID,
     }, engine::{
-        shared_systems::audio::AudioSystem, world::messenger::Messenger, shared_systems::input::ActionsFrameState, world::physics::PhysicsSystem, shared_systems::render::ChildVisualElement
+        world::audio::WorldAudio, world::messenger::Messenger, shared_systems::input::ActionsFrameState, world::physics::PhysicsSystem, shared_systems::render::ChildVisualElement
     }, engine::transform::Transform
 };
 
@@ -44,8 +44,8 @@ impl Device for EmptyHand {
             _screen_effects: &mut PlayerScreenEffects,
             _input: &ActionsFrameState,
             _physic_system: &PhysicsSystem,
-            _audio_system: &mut AudioSystem,
-            _ui_system: &mut HudView,
+            _audio_system: Option<&WorldAudio>,
+            _ui_system: &mut Option<HudView>,
             _messenger: &mut Messenger,
             _delta: f32,
     ) {
@@ -72,8 +72,8 @@ pub trait Device {
         screen_effects: &mut PlayerScreenEffects,
         input: &ActionsFrameState,
         physic_system: &PhysicsSystem,
-        audio_system: &mut AudioSystem,
-        ui_system: &mut HudView,
+        audio_system: Option<&WorldAudio>,
+        ui_system: &mut Option<HudView>,
         messenger: &mut Messenger,
         delta: f32,
     );
@@ -89,8 +89,8 @@ pub trait Device {
         _player_id: ActorID,
         _player: &mut PlayerInnerState,
         _physic_system: &PhysicsSystem,
-        _audio_system: &mut AudioSystem,
-        _ui_system: &mut HudView,
+        _audio_system: Option<&WorldAudio>,
+        _ui_system: &mut Option<HudView>,
         _messenger: &mut Messenger,
         _screen_effects: &mut PlayerScreenEffects,
     ) {}
@@ -100,8 +100,8 @@ pub trait Device {
         _player_id: ActorID,
         _player: &mut PlayerInnerState,
         _physic_system: &PhysicsSystem,
-        _audio_system: &mut AudioSystem,
-        _ui_system: &mut HudView,
+        _audio_system: Option<&WorldAudio>,
+        _ui_system: &mut Option<HudView>,
         _messenger: &mut Messenger,
     ) {}
 
@@ -111,8 +111,8 @@ pub trait Device {
         _player: &mut PlayerInnerState,
         _input: &ActionsFrameState,
         _physic_system: &PhysicsSystem,
-        _audio_system: &mut AudioSystem,
-        _ui_system: &mut HudView,
+        _audio_system: Option<&WorldAudio>,
+        _ui_system: &mut Option<HudView>,
         _messenger: &mut Messenger,
         _delta: f32,
     ) {}
@@ -123,8 +123,8 @@ fn process_while_deactive(
         _player: &mut PlayerInnerState,
         _input: &ActionsFrameState,
         _physic_system: &PhysicsSystem,
-        _audio_system: &mut AudioSystem,
-        _ui_system: &mut HudView,
+        _audio_system: Option<&WorldAudio>,
+        _ui_system: &mut Option<HudView>,
         _messenger: &mut Messenger,
         _delta: f32,
     ) {}

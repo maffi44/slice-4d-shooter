@@ -412,8 +412,6 @@ impl Hash for FontHeight {
 /// A resource that allows a font to be loaded.
 pub type FontResource = Resource<Font>;
 
-pub(crate) const BUILT_IN_FONT_UUID: Uuid = uuid!("77260e8e-f6fa-429c-8009-13dda2673925");
-
 /// Fyrox's default build-in font for rendering bold italic text when no other font is specified.
 pub static BOLD_ITALIC: LazyLock<BuiltInResource<Font>> = LazyLock::new(|| {
     BuiltInResource::new(
@@ -482,7 +480,7 @@ pub static BUILT_IN_FONT: LazyLock<BuiltInResource<Font>> = LazyLock::new(|| {
                 bold_italic: Some(BOLD_ITALIC.resource()),
             };
             FontResource::new_ok(
-                BUILT_IN_FONT_UUID,
+                uuid!("77260e8e-f6fa-429c-8009-13dda2673925"),
                 ResourceKind::External,
                 Font::from_memory(data.to_vec(), 1024, styles, Vec::default()).unwrap(),
             )

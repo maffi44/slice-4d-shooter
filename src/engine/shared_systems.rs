@@ -24,8 +24,8 @@ use self::{
 /// The systems that exist once per application and are shared by every World.
 ///
 /// Every actor callback receives `&mut EngineSharedSystems` (together with its own `WorldContext`),
-/// so any actor of any world reaches input, audio, net, settings and the GPU directly,
-/// and an actor that owns a nested World passes them on to its `simulate()`.
+/// including resource loading, host input, transport and settings. An owner passes these
+/// systems to a nested world. Actors control playback through their own WorldContext.
 pub struct EngineSharedSystems
 {
     pub global_settings: GlobalSettings,
@@ -33,7 +33,7 @@ pub struct EngineSharedSystems
     pub input: InputSystem,
     pub net: NetSystem,
     pub resources: resources::ResourceLoader<'static>,
-    pub audio: AudioSystem,
+    pub audio: Option<AudioSystem>,
     /// GPU infrastructure for creating GPU resources. `None` in headless mode.
     pub gpu: Option<GpuContext>,
     /// The render loop (own OS thread). `None` in headless mode.
@@ -46,7 +46,7 @@ pub struct EngineSharedSystems
 impl EngineSharedSystems
 {
     /// Called on the loading thread; the loader attaches GPU/rendering before publishing the result.
-    pub fn new(headless: bool, runtime: tokio::runtime::Runtime, global_settings: GlobalSettings, resources: resources::ResourceLoader<'static>) -> Self
+    pub fn new(audio: Option<AudioSystem>, runtime: tokio::runtime::Runtime, global_settings: GlobalSettings, resources: resources::ResourceLoader<'static>) -> Self
     {
         log::info!("engine shared systems: global settings init");
 
@@ -55,10 +55,6 @@ impl EngineSharedSystems
 
         let input = InputSystem::new();
         log::info!("engine shared systems: input init");
-
-        let mut audio = AudioSystem::new(headless);
-        audio.master_volume = global_settings.user.master_volume;
-        log::info!("engine shared systems: audio init");
 
         let net = NetSystem::new(runtime.handle().clone());
         log::info!("engine shared systems: net init");
@@ -84,7 +80,7 @@ impl EngineSharedSystems
         self.time.start_of_frame();
         self.input.update_frame_actions();
         self.net.tick();
-        self.audio.update();
+        if let Some(audio) = &self.audio { audio.update(); }
     }
 
 

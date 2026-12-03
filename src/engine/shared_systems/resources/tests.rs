@@ -4,7 +4,7 @@
 use super::*;
 
 #[test]
-fn hud_png_is_a_shared_fyrox_image_resource_and_headless_skips_it() {
+fn hud_png_decodes_without_devices_and_shares_its_fyrox_image() {
     use fyrox_ui::{
         core::algebra::Vector2, image::ImageBuilder, widget::WidgetBuilder, UserInterface,
     };
@@ -12,12 +12,10 @@ fn hud_png_is_a_shared_fyrox_image_resource_and_headless_skips_it() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    let system = ResourceSystem::new(runtime.handle().clone(), Some(watch::channel(None).1));
+    let system = ResourceSystem::new(runtime.handle().clone(), None);
     let key = crate::embedded_asset!("textures/crosshair_hud.png");
     let mut loader = system.loader();
-    let texture = loader
-        .load_media::<Texture>(key, Retention::WhileUsed)
-        .unwrap();
+    let texture = loader.load::<Texture>(key, Retention::WhileUsed);
     let same = loader.load::<Texture>("textures/crosshair_hud.png", Retention::WhileUsed);
     assert_eq!(texture.key(), same.key());
     let ready = runtime.block_on(texture).unwrap();
@@ -38,22 +36,6 @@ fn hud_png_is_a_shared_fyrox_image_resource_and_headless_skips_it() {
         .build(&mut ui.build_ctx());
     ui.update(size, 0., &Default::default());
     assert_eq!(ui[image].desired_size(), Vector2::new(width as f32, height as f32));
-
-    let headless = ResourceSystem::new(runtime.handle().clone(), None);
-    let mut dependencies = Vec::new();
-    assert!(headless
-        .loader_with_dependencies(&mut dependencies)
-        .load_media::<Texture>(key, Retention::Session)
-        .is_none());
-    assert!(dependencies.is_empty());
-    assert_eq!(headless.manager.state().len(), 0);
-    let identity = headless.loader_with_dependencies(&mut dependencies).hud_texture(key);
-    assert!(identity.clone().into_untyped().is_unloaded());
-    assert!(dependencies.is_empty());
-    assert_eq!(identity.key(), headless.loader().hud_texture(key).key());
-    let required = headless.loader().load::<Texture>(key, Retention::WhileUsed);
-    assert_eq!(required.key(), identity.key());
-    runtime.block_on(required).unwrap();
 }
 
 #[test]
@@ -61,7 +43,7 @@ fn disk_png_preserves_rgba_and_reports_decode_failure() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    let system = ResourceSystem::new(runtime.handle().clone(), Some(watch::channel(None).1));
+    let system = ResourceSystem::new(runtime.handle().clone(), None);
     let mut loader = system.loader();
     let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
     std::fs::create_dir(&dir).unwrap();
@@ -104,13 +86,12 @@ fn session_request_keeps_the_existing_buffer_after_expiry() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    let system = ResourceSystem::new(runtime.handle().clone(), Some(watch::channel(None).1));
+    let system = ResourceSystem::new(runtime.handle().clone(), None);
     let asset = crate::embedded_asset!("sounds/player_explosion.wav");
     let mut dependencies = Vec::new();
     let mut preparation = system.loader_with_dependencies(&mut dependencies);
     let first = preparation
-        .load_media::<SoundBuffer>(asset, Retention::WhileUsed)
-        .unwrap();
+        .load::<SoundBuffer>(asset, Retention::WhileUsed);
     let pinned = system
         .loader()
         .load::<SoundBuffer>(asset, Retention::Session);
@@ -125,8 +106,7 @@ fn session_request_keeps_the_existing_buffer_after_expiry() {
     assert_eq!(
         system
             .loader()
-            .load_media::<SoundBuffer>(asset, Retention::WhileUsed)
-            .unwrap()
+            .load::<SoundBuffer>(asset, Retention::WhileUsed)
             .key(),
         key
     );
@@ -172,27 +152,14 @@ fn shared_map_creates_fresh_actors_and_reports_missing_maps() {
 }
 
 #[test]
-fn headless_skips_media_but_allows_required_sound_data() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap();
+fn wav_is_a_dependency_without_output_devices() {
+    let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
     let system = ResourceSystem::new(runtime.handle().clone(), None);
     let mut dependencies = Vec::new();
-    let mut scope = system.loader_with_dependencies(&mut dependencies);
-    let key = crate::embedded_asset!("sounds/shotgun_shot.wav");
-    assert!(scope
-        .load_media::<SoundBuffer>(key, Retention::Session)
-        .is_none());
-    assert!(dependencies.is_empty());
-    assert!(system.retained.lock().is_empty());
-    assert!(system.manager.state().is_empty());
-    runtime
-        .block_on(
-            system
-                .loader()
-                .load::<SoundBuffer>(key, Retention::WhileUsed),
-        )
-        .unwrap();
+    let buffer = system.loader_with_dependencies(&mut dependencies).load::<SoundBuffer>(
+        crate::embedded_asset!("sounds/shotgun_shot.wav"), Retention::Session);
+    runtime.block_on(dependencies.pop().unwrap()).unwrap();
+    assert!(!buffer.data_ref().is_empty());
 }
 
 #[test]
@@ -200,7 +167,7 @@ fn both_preparations_observe_a_shared_sound_failure() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    let system = ResourceSystem::new(runtime.handle().clone(), Some(watch::channel(None).1));
+    let system = ResourceSystem::new(runtime.handle().clone(), None);
     let path = std::env::temp_dir().join(format!("{}.wav", Uuid::new_v4()));
     std::fs::write(&path, b"corrupt WAV").unwrap();
     let mut a_dependencies = Vec::new();
@@ -208,8 +175,7 @@ fn both_preparations_observe_a_shared_sound_failure() {
     let mut a = system.loader_with_dependencies(&mut a_dependencies);
     let mut b = system.loader_with_dependencies(&mut b_dependencies);
     let first = a
-        .load_media::<SoundBuffer>(path.to_str().unwrap(), Retention::WhileUsed)
-        .unwrap();
+        .load::<SoundBuffer>(path.to_str().unwrap(), Retention::WhileUsed);
     let second = b.load::<SoundBuffer>(path.to_str().unwrap(), Retention::WhileUsed);
     assert_eq!(first.key(), second.key());
     for deps in [a_dependencies, b_dependencies] {
@@ -243,48 +209,29 @@ fn world_load_fails_when_graphics_startup_ends_without_a_device() {
 }
 
 #[test]
-fn required_gpu_asset_has_a_terminal_headless_error() {
-    #[derive(Debug, Default, Reflect, Visit)]
-    #[reflect(non_cloneable)]
-    struct TestTexture {}
-
-    impl TypeUuidProvider for TestTexture {
-        fn type_uuid() -> Uuid {
-            uuid!("2fbd3e17-e49b-4c67-965a-4e49630c175e")
-        }
-    }
-    impl ResourceData for TestTexture {
-        fn type_uuid(&self) -> Uuid {
-            <Self as TypeUuidProvider>::type_uuid()
-        }
-        fn can_be_saved(&self) -> bool {
-            false
-        }
-        fn save(&mut self, _: &Path) -> Result<(), Box<dyn Error>> {
-            unreachable!()
-        }
-        fn try_clone_box(&self) -> Option<Box<dyn ResourceData>> {
-            None
-        }
-    }
-    impl Asset for TestTexture {
-        const REQUIRES_GPU: bool = true;
-        fn manager_path(key: &str) -> Result<Cow<'_, Path>, String> {
-            Ok(Cow::Borrowed(Path::new(key)))
-        }
-    }
-
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .build()
-        .unwrap();
+fn absent_gpu_is_cached_before_level_or_sky_file_access() {
+    let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
     let system = ResourceSystem::new(runtime.handle().clone(), None);
     let mut dependencies = Vec::new();
-    let mut preparation = system.loader_with_dependencies(&mut dependencies);
-    let texture = preparation.load::<TestTexture>("hud.png", Retention::Session);
-    let std::task::Poll::Ready(Err(error)) = texture.try_read(|_| ()) else {
-        panic!("A required GPU asset must fail immediately in headless mode");
-    };
-    assert!(format!("{error:?}").contains("requires a GPU"));
-    assert_eq!(dependencies.len(), 1);
-    assert!(system.manager.state().is_empty());
+    let mut loader = system.loader_with_dependencies(&mut dependencies);
+    let pipeline = loader.load::<RenderPipelineResource>("missing.json.raymarch_shader_slice_4d.bsp.pipeline", Retention::WhileUsed);
+    let sky = loader.load::<CubemapTexture>("missing.cubemap", Retention::WhileUsed);
+    assert_eq!(dependencies.len(), 2);
+    for dep in dependencies { runtime.block_on(dep).unwrap(); }
+    assert!(pipeline.data_ref().value().is_err());
+    assert!(sky.data_ref().value().is_err());
+    assert_eq!(system.manager.state().len(), 2);
+    assert_eq!(sky.key(), system.loader().load::<CubemapTexture>("missing.cubemap", Retention::Session).key());
+    assert!(runtime.block_on(system.loader().load::<CubemapTexture>("bad.png", Retention::WhileUsed)).is_err());
+    assert!(runtime.block_on(system.loader().load::<RenderPipelineResource>("unknown.pipeline", Retention::WhileUsed)).is_err());
+
+    // The same real actor constructor contributes its pipeline on hosts without a device.
+    let mut scanner_dependencies = Vec::new();
+    let _scanner = crate::actor::main_player::WScanner::new(&mut system.loader_with_dependencies(&mut scanner_dependencies));
+    let shared_pipeline = system.loader().load::<RenderPipelineResource>("scanner.pipeline", Retention::WhileUsed);
+    assert!(scanner_dependencies.iter().any(|dep| dep.key() == shared_pipeline.key()));
+    for dep in scanner_dependencies {
+        runtime.block_on(dep).unwrap();
+    }
+    assert!(matches!(shared_pipeline.try_read(|asset| asset.value().is_err()), std::task::Poll::Ready(Ok(true))));
 }

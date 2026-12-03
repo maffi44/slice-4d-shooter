@@ -527,7 +527,7 @@ impl FormattedText {
     }
 
     pub fn get_font(&self) -> FontResource {
-        (*self.font).clone().unwrap_or_else(|| BUILT_IN_FONT.resource())
+        (*self.font).clone().unwrap_or(BUILT_IN_FONT.resource())
     }
 
     pub fn set_font(&mut self, font: FontResource) -> &mut Self {
@@ -850,26 +850,6 @@ impl FormattedText {
             }
         }
         result
-    }
-
-    /// Update the character ranges used by editors when no screen layout is available.
-    /// Hard breaks follow the same wrapping rules; soft breaks require a measured width.
-    pub(crate) fn build_edit_lines(&mut self) {
-        self.lines.clear();
-        self.glyphs.clear();
-        self.total_height = 0.0;
-        let sink = WrapSink {
-            lines: &mut self.lines,
-            first_width: f32::INFINITY,
-            normal_width: f32::INFINITY,
-        };
-        let mask = *self.mask_char;
-        let characters = self.text.iter().map(|&c| (mask.unwrap_or(c), 0.0));
-        match *self.wrap {
-            WrapMode::NoWrap => wrap(NoWrap::new(sink), characters),
-            WrapMode::Letter => wrap(LetterWrap::new(sink), characters),
-            WrapMode::Word => wrap(WordWrap::new(sink), characters),
-        }
     }
 
     pub fn measure_and_arrange(&mut self) -> Vector2<f32> {

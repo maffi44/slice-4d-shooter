@@ -176,3 +176,29 @@ The release workspace build, native bins check, headless startup and separate so
 - NetSession owns the currently visible status as an optional HUD part and updates visibility only on transitions. A graphical OnChanges regression checks transitions between the connected titles and the offline prompt, including ticks with the prompt hidden.
 
 Verified on Linux in the uncommitted tree over `70f9a69`. The locked offline release workspace build and native bins check passed without compiler warnings. All five regression scenarios passed in each client bin (42 tests passed per bin). The text regression exercised all three wrap modes. The input regression also verified popup dismissal and an unmatched release over the button after focus loss. Three protocol tests passed. The separate offscreen Vulkan test on llvmpipe passed, including the scanner and resized child world. The headless release client reached `engine: ready`. The sandbox denied local socket binds in nine client tests per bin and 24 Matchbox tests. The native window launch reported `XOpenDisplayFailed`. The Windows GNU offline check lacked `clipboard-win 5.4.3`. The integration awaits author review.
+
+## 2026-12-02 — Input routing review of 9f787f6
+
+[proposed] The author wants actor-owned worlds to receive interactive UI input when their output is presented in another world. Collect ordered input once per engine tick. A presentation owner can map a pointer into a child UI and route events before gameplay reads that tick. Keep the recipient of a physical press through repeat, release or cancellation. Derive gameplay actions after routing. A single capture bit on Jump would conflate Space consumed by a text box with a gamepad South press that still belongs to gameplay.
+
+[open] Decide whether interaction with a child blocks the corresponding parent gameplay input. Exclusive routing requires choosing the destination before parent actors tick. A child first invoked by an actor during its tick cannot retroactively consume an earlier actor's shot. A Fyrox image can provide widget-local coordinates and texture UVs. Picking geometry and its UVs belongs with [in-world 4D screens](../in-world-4d-screens/).
+
+## 2026-12-02 — Optional world systems and owner-supplied input
+
+[proposed] The author reconsidered the cost of requiring every headless actor to be able to build and query a Fyrox tree. A graphical host with a silent tutorial view and a simulation-only local server needs different choices for instances of the same level. The new task follows the consequences through actor activation, map preparation, sound ownership and input routing for embedded worlds. The existing integration remains under review. [World systems and input](../world-systems-and-input/) · [Earlier headless caller contract](../headless-caller-contract/)
+
+## 2026-12-03 — Граница отката локальных изменений Fyrox
+
+[accepted] Автор снял требование строить дерево без графики. Первый этап после согласования API — убрать создание такого UI в игре и вернуть headless-изменения в vendored Fyrox к поведению 1.0.1. Оконная интеграция всё ещё проходит ревью. [Необязательный UI](../world-systems-and-input/world-construction/optional-world-ui/)
+
+Сравнение каталогов src в рабочем дереве на 9f787f6 и в локальной копии опубликованного крейта 1.0.1 выявило восемь изменённых файлов. В lib.rs уходят new_headless, поле режима, обход инициализации clipboard/шрифта и особый цикл update/layout. В build.rs исчезает has_presentation, в font/mod.rs проверяется надобность вынесенного UUID. В image.rs и text_box.rs есть потребители has_presentation. Их оконные ветки нужны и после удаления проверки. [Локальный NOTICE](../../../vendor/fyrox-ui/NOTICE)
+
+[proposed] Проверять по поведению каждого изменения. Для lib.rs/widget.rs сохранить регрессии OnChanges, наследования opacity/enabled, фонового клика и потери фокуса с удалением drag preview. Для image.rs/draw.rs проверить пропорции и смену размера изображения дочернего мира до и после layout. В formatted_text.rs/text_box.rs переплетены учёт Unicode и строк, обработка выделения и путь без метрик шрифта. Отдельно воспроизвести оконное редактирование, в том числе с ещё не готовым шрифтом, перед выбором исправлений. Изменения публичного API вроде keyboard_focus, measured_bounds и метаданных draw-команды сами по себе не являются исправлениями upstream. Проверить их оконных потребителей, перенести в интеграцию игры, где это возможно, и отдельно предъявить автору остаток, если без него теряется оконное поведение. Обновить NOTICE по фактическому diff. [Проверки виджетов](../../../src/engine/world/ui/tests.rs) · [Внеэкранный рендер](../../../src/engine/shared_systems/render/render_scheduler/tests.rs)
+
+## 2026-12-03 — Ревью продолжается в рефакторинге миров
+
+[accepted] Текущая интеграция служит работающей базой для сравнения. Дальнейшую работу ведёт [родительская задача](../world-systems-and-input/), первым реализуется [создание изолированного мира](../world-systems-and-input/world-construction/). При подтверждённом автором закрытии общего рефакторинга закрыть также ревью интеграции и записать итог здесь.
+
+## 2026-12-03 — Graphical regressions after world construction
+
+The migration removed the headless widget tree and its vendor patches. The native CTF widget assertions now run on a graphical child. The same scanner scenario checks contacts and outgoing messages on a graphical world and a simulation-only world. A graphical Unicode regression reproduced the empty-layout failure when the upstream text mapping was restored. The guard and the other graphical differences are recorded in [the UI stage](../world-systems-and-input/world-construction/optional-world-ui/) and the [vendor notice](../../../vendor/fyrox-ui/NOTICE). Overall acceptance remains with the [parent review](../world-systems-and-input/).

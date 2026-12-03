@@ -48,6 +48,9 @@ macro_rules! runtime_asset {
         }
     };
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GpuUnavailable;
+
 runtime_asset!(
     LevelResource,
     Arc<LevelData>,
@@ -55,12 +58,12 @@ runtime_asset!(
 );
 runtime_asset!(
     RenderPipelineResource,
-    wgpu::RenderPipeline,
+    Result<wgpu::RenderPipeline, GpuUnavailable>,
     "2c770ff8-5405-4cad-be59-d0db1cd13388"
 );
 runtime_asset!(
     CubemapTexture,
-    wgpu::TextureView,
+    Result<wgpu::TextureView, GpuUnavailable>,
     "16acd5cc-20a5-4fcb-a245-0d6062adf9d8"
 );
 
@@ -72,7 +75,6 @@ impl Asset for LevelResource {
     }
 }
 impl Asset for RenderPipelineResource {
-    const REQUIRES_GPU: bool = true;
     fn manager_path(key: &str) -> Result<Cow<'_, Path>, String> {
         let key = key
             .strip_suffix(".pipeline")
@@ -98,7 +100,6 @@ impl Asset for RenderPipelineResource {
     }
 }
 impl Asset for CubemapTexture {
-    const REQUIRES_GPU: bool = true;
     fn manager_path(key: &str) -> Result<Cow<'_, Path>, String> {
         let p = logical_path(key, "embedded");
         if p.extension().is_some_and(|e| e == "cubemap") {
@@ -170,7 +171,7 @@ async fn device(mut receiver: DeviceReceiver) -> Result<GpuContext, String> {
 }
 struct PipelineLoader {
     runtime: Handle,
-    gpu: DeviceReceiver,
+    gpu: Option<DeviceReceiver>,
     resources: Weak<ResourceSystem>,
 }
 impl FyroxResourceLoader for PipelineLoader {
@@ -188,6 +189,9 @@ impl FyroxResourceLoader for PipelineLoader {
                 .to_str()
                 .and_then(|s| s.strip_suffix(".pipeline"))
                 .ok_or("Invalid pipeline key")?;
+            let Some(gpu) = gpu else {
+                return Ok(LoaderPayload::new(RenderPipelineResource(Some(Err(GpuUnavailable)))));
+            };
             let (level, shader) = if let Some(prefix) = key.strip_suffix(".bsp") {
                 let (map, shader) = prefix.rsplit_once('.').ok_or("Missing pipeline variant")?;
                 let system = system.upgrade().ok_or("Engine has shut down")?;
@@ -214,7 +218,7 @@ impl FyroxResourceLoader for PipelineLoader {
             if let Some(e) = validation.await {
                 return Err(format!("{key}: {e}"));
             }
-            Ok(LoaderPayload::new(RenderPipelineResource(Some(pipeline))))
+            Ok(LoaderPayload::new(RenderPipelineResource(Some(Ok(pipeline)))))
         })
     }
 }
@@ -271,7 +275,7 @@ impl Skybox {
 
 struct CubeLoader {
     runtime: Handle,
-    gpu: DeviceReceiver,
+    gpu: Option<DeviceReceiver>,
 }
 #[derive(Deserialize)]
 struct Faces {
@@ -292,6 +296,9 @@ impl FyroxResourceLoader for CubeLoader {
     fn load(&self, path: PathBuf, _: Arc<dyn ResourceIo>) -> BoxedLoaderFuture {
         let gpu = self.gpu.clone();
         load_on_runtime(&self.runtime, async move {
+            let Some(gpu) = gpu else {
+                return Ok(LoaderPayload::new(CubemapTexture(Some(Err(GpuUnavailable)))));
+            };
             let src = source::read(&path, [&path], source::Lookup::CatalogFirst).await?;
             let faces: Faces =
                 serde_json::from_slice(&src.bytes).map_err(|e| format!("{}: {e}", src.origin))?;
@@ -308,7 +315,7 @@ impl FyroxResourceLoader for CubeLoader {
                 sources.push(source::read(&face, [&face], source::Lookup::CatalogFirst).await?);
             }
             let gpu = device(gpu).await?;
-            tokio::task::spawn_blocking(move || {
+            let (view, validation) = tokio::task::spawn_blocking(move || {
                 let mut images = Vec::with_capacity(6);
                 let mut width = 0;
                 for src in sources {
@@ -333,6 +340,7 @@ impl FyroxResourceLoader for CubeLoader {
                     height: width,
                     depth_or_array_layers: 6,
                 };
+                let scope = gpu.device.push_error_scope(wgpu::ErrorFilter::Validation);
                 let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
                     label: path.to_str(),
                     size,
@@ -365,15 +373,18 @@ impl FyroxResourceLoader for CubeLoader {
                         },
                     );
                 }
-                Ok(LoaderPayload::new(CubemapTexture(Some(
-                    texture.create_view(&wgpu::TextureViewDescriptor {
-                        dimension: Some(wgpu::TextureViewDimension::Cube),
-                        ..Default::default()
-                    }),
-                ))))
+                let view = texture.create_view(&wgpu::TextureViewDescriptor {
+                    dimension: Some(wgpu::TextureViewDimension::Cube),
+                    ..Default::default()
+                });
+                Ok((view, scope.pop()))
             })
             .await
-            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())??;
+            if let Some(error) = validation.await {
+                return Err(error.to_string());
+            }
+            Ok(LoaderPayload::new(CubemapTexture(Some(Ok(view)))))
         })
     }
 }
@@ -384,12 +395,10 @@ pub(super) fn register(
     resources: Weak<ResourceSystem>,
 ) {
     loaders.set(LevelLoader(runtime.clone()));
-    if let Some(gpu) = gpu {
-        loaders.set(PipelineLoader {
-            runtime: runtime.clone(),
-            gpu: gpu.clone(),
-            resources,
-        });
-        loaders.set(CubeLoader { runtime, gpu });
-    }
+    loaders.set(PipelineLoader {
+        runtime: runtime.clone(),
+        gpu: gpu.clone(),
+        resources,
+    });
+    loaders.set(CubeLoader { runtime, gpu });
 }

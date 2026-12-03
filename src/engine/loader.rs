@@ -45,7 +45,8 @@ pub fn load(initial_world: String, graphic_backend: Option<wgpu::Backend>, headl
             let mut resources = resource_system.loader();
             let initial = resources.load::<WorldResource>(&initial_world, Retention::WhileUsed);
             let settings = runtime.block_on(settings).map_err(|error| error.to_string())?;
-            let mut shared = EngineSharedSystems::new(headless, runtime, settings, resources);
+            let audio = if headless { None } else { super::shared_systems::audio::AudioSystem::open() };
+            let mut shared = EngineSharedSystems::new(audio, runtime, settings, resources);
 
             if let Some(instance) = instance
             {

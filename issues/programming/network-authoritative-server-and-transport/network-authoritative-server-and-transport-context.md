@@ -44,3 +44,11 @@ The following original issue is preserved in full. Its old filename rules, statu
 
 1. **2026-11-12. Created from round 3 of the refactoring discussion.** The author explained the WebRTC/P2P history and the long-term goals; Claude analyzed `net.rs` and recommended "Variant 1".
 2. **2026-11-12. Round 4.** The author approved Variant 1 for the refactoring: all game traffic goes through `SessionController`, and `NetSystem` becomes a transport with connection handles. So this issue's client-side work will be concentrated in `SessionController`.
+
+## 2026-12-02 — One server world for online play and local bot matches
+
+[proposed] The author suggested running the same authoritative gameplay code in a separate `World` in both modes. For an online match, the remote server host creates and ticks that world. For a local bot match, a client-world actor (working name `LocalServer`) creates and owns an instance from the same server-world description. It advances that world on the client's simulation thread from its own tick. The owner chooses when the server runs.
+
+A local transport in `NetSystem` could carry client inputs and server responses in process. Client gameplay would send the same inputs and consume the same responses in either mode. For example, with a very-low-priority owner, the client players could submit their input and the local server could simulate it later in that same parent tick. The transport would need to make that input readable by then. See the [actor tick priority examples](../world-systems-and-input/actor-tick-priority/).
+
+[open] Revisit the world description and local transport design when designing server authority. This entry records a hosting option for that discussion.

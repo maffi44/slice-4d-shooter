@@ -49,7 +49,7 @@ pub(super) struct Tutorial {
 impl Tutorial {
     pub fn new(resources: &mut ResourceLoader) -> Self {
         Self {
-            texture: resources.hud_texture(crate::embedded_asset!("textures/tutorial_window.png")),
+            texture: resources.load(crate::embedded_asset!("textures/tutorial_window.png"), crate::engine::shared_systems::resources::Retention::WhileUsed),
             root: None,
         }
     }

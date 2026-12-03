@@ -639,23 +639,16 @@ impl TextBox {
             .unwrap_or_default()
     }
 
-    fn refresh_edit_lines(&self, ui: &UserInterface) {
-        let mut text = self.formatted_text.borrow_mut();
-        if ui.headless || !text.are_fonts_loaded() {
-            text.build_edit_lines();
-        } else {
-            text.measure_and_arrange();
-        }
-    }
-
     /// Inserts given character at current caret position.
     fn insert_char(&mut self, c: char, ui: &UserInterface) {
-        self.remove_before_insert(ui);
+        self.remove_before_insert();
         let position = self
             .position_to_char_index_unclamped(*self.caret_position)
             .unwrap_or_default();
-        self.formatted_text.borrow_mut().insert_char(c, position);
-        self.refresh_edit_lines(ui);
+        self.formatted_text
+            .borrow_mut()
+            .insert_char(c, position)
+            .measure_and_arrange();
         self.set_caret_position(
             self.char_index_to_position(position + 1)
                 .unwrap_or_default(),
@@ -674,14 +667,14 @@ impl TextBox {
         } else {
             self.filter_paste_str_single_line(str)
         };
-        self.remove_before_insert(ui);
+        self.remove_before_insert();
         let position = self
             .position_to_char_index_unclamped(*self.caret_position)
             .unwrap_or_default();
         let mut text = self.formatted_text.borrow_mut();
         text.insert_str(&str, position);
+        text.measure_and_arrange();
         drop(text);
-        self.refresh_edit_lines(ui);
         self.set_caret_position(
             self.char_index_to_position(position + str.chars().count())
                 .unwrap_or_default(),
@@ -690,7 +683,7 @@ impl TextBox {
         self.on_text_changed(ui);
     }
 
-    fn remove_before_insert(&mut self, ui: &UserInterface) {
+    fn remove_before_insert(&mut self) {
         let Some(selection) = *self.selection_range else {
             return;
         };
@@ -703,7 +696,7 @@ impl TextBox {
         }
         let start = range.start;
         self.formatted_text.borrow_mut().remove_range(range);
-        self.refresh_edit_lines(ui);
+        self.formatted_text.borrow_mut().measure_and_arrange();
         self.selection_range.set_value_and_mark_modified(None);
         self.set_caret_position(self.char_index_to_position(start).unwrap_or_default());
         self.invalidate_layout();
@@ -731,11 +724,6 @@ impl TextBox {
     }
 
     fn ensure_caret_visible(&mut self) {
-        if self.actual_local_size() == Vector2::zeros()
-            || !self.formatted_text.borrow().are_fonts_loaded()
-        {
-            return;
-        }
         let local_bounds = self.bounding_rect();
         let caret_view_position = self.point_to_view_pos(self.caret_local_position());
         // Move view position to contain the caret + add some spacing.
@@ -796,8 +784,8 @@ impl TextBox {
 
             let mut text = self.formatted_text.borrow_mut();
             text.remove_at(position);
+            text.measure_and_arrange();
             drop(text);
-            self.refresh_edit_lines(ui);
             self.invalidate_layout();
             self.on_text_changed(ui);
             self.set_caret_position(self.char_index_to_position(position).unwrap_or_default());
@@ -814,7 +802,7 @@ impl TextBox {
         }
         let start = range.start;
         self.formatted_text.borrow_mut().remove_range(range);
-        self.refresh_edit_lines(ui);
+        self.formatted_text.borrow_mut().measure_and_arrange();
         self.set_caret_position(self.char_index_to_position(start).unwrap_or_default());
         self.selection_range.set_value_and_mark_modified(None);
         self.invalidate_layout();
@@ -945,26 +933,18 @@ uuid_provider!(TextBox = "536276f2-a175-4c05-a376-5a7d8bf0d10b");
 
 impl Control for TextBox {
     fn measure_override(&self, ui: &UserInterface, available_size: Vector2<f32>) -> Vector2<f32> {
-        let mut text = self.formatted_text.borrow_mut();
-        text.set_super_sampling_scale(self.visual_max_scaling())
-            .set_constraint(available_size);
-        let text_size = if text.are_fonts_loaded() {
-            text.measure()
-        } else {
-            text.build_edit_lines();
-            Vector2::zeros()
-        };
-        drop(text);
+        let text_size = self
+            .formatted_text
+            .borrow_mut()
+            .set_super_sampling_scale(self.visual_max_scaling())
+            .set_constraint(available_size)
+            .measure();
         let children_size = self.widget.measure_override(ui, available_size);
         text_size.sup(&children_size)
     }
 
     fn arrange_override(&self, ui: &UserInterface, final_size: Vector2<f32>) -> Vector2<f32> {
-        let mut text = self.formatted_text.borrow_mut();
-        if text.are_fonts_loaded() {
-            text.arrange(final_size);
-        }
-        drop(text);
+        self.formatted_text.borrow_mut().arrange(final_size);
         self.widget.arrange_override(ui, final_size)
     }
 
@@ -1089,10 +1069,8 @@ impl Control for TextBox {
         let mut text = self.formatted_text.borrow_mut();
         let new_super_sampling_scale = self.visual_max_scaling();
         if new_super_sampling_scale != text.super_sampling_scale() {
-            text.set_super_sampling_scale(new_super_sampling_scale);
-            if text.are_fonts_loaded() {
-                text.measure_and_arrange();
-            }
+            text.set_super_sampling_scale(new_super_sampling_scale)
+                .measure_and_arrange();
         }
     }
 
@@ -1382,16 +1360,13 @@ impl Control for TextBox {
                                 text.set_text(new_text);
                                 drop(text);
                                 self.invalidate_layout();
-                                self.refresh_edit_lines(ui);
+                                self.formatted_text.borrow_mut().measure_and_arrange();
                                 self.on_text_changed(ui);
                             }
                         }
                         TextMessage::Wrap(wrap_mode) => {
                             if text.wrap_mode() != *wrap_mode {
                                 text.set_wrap(*wrap_mode);
-                                if ui.headless {
-                                    text.build_edit_lines();
-                                }
                                 drop(text);
                                 self.invalidate_layout();
                                 ui.try_send_response(message);
@@ -1819,9 +1794,6 @@ impl<'a> TextBoxBuilder<'a> {
             corner_radius: self.corner_radius.into(),
         };
 
-        if !ctx.has_presentation() {
-            text_box.formatted_text.borrow_mut().build_edit_lines();
-        }
         ctx.add(text_box)
     }
 }

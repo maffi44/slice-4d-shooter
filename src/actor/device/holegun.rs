@@ -2,15 +2,14 @@
 // Copyright (C) 2023-2026  Timofei Molokov
 
 use crate::actor::hud::{HudPart, HudView};
-use crate::engine::shared_systems::audio::AudioSystem;
+use crate::engine::world::audio::WorldAudio;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
 use fyrox_sound::buffer::SoundBufferResource;
 use crate::actor::session_controller::send_to_session_controller;
 use crate::actor::session_controller::SessionControllerMessage;
 use crate::engine::shared_systems::net::Reliability;
 
-use fyrox_core::pool::Handle;
-use fyrox_sound::source::SoundSource;
+use crate::engine::world::audio::SoundHandle;
 use glam::{Vec3, Vec4};
 
 use crate::{
@@ -54,14 +53,14 @@ use net_protocol::gameplay::{
 };
 
 pub struct HoleGun {
-    holegun_charging_sound: Option<SoundBufferResource>,
-    holegun_shot_sound: Option<SoundBufferResource>,
+    holegun_charging_sound: SoundBufferResource,
+    holegun_shot_sound: SoundBufferResource,
 
     shooted_on_this_charge: bool,
     is_charging: bool,
     // color: Vec3,
     shooted_from_pivot_point_dir: Vec4,
-    charging_sound: Option<Option<Handle<SoundSource>>>,
+    charging_sound: Option<SoundHandle>,
 
     energy: f32,
     current_shot_charging_energy: f32,
@@ -103,10 +102,10 @@ impl HoleGun {
         };
 
         HoleGun {
-            holegun_charging_sound: resources.load_media(
+            holegun_charging_sound: resources.load(
                 crate::embedded_asset!("sounds/holegun_charging.wav"), Retention::Session,
             ),
-            holegun_shot_sound: resources.load_media(
+            holegun_shot_sound: resources.load(
                 crate::embedded_asset!("sounds/holegun_shot.wav"), Retention::Session,
             ),
 
@@ -133,7 +132,7 @@ impl HoleGun {
         player_id: ActorID,
         player: &mut PlayerInnerState,
         physic_system: &PhysicsSystem,
-        audio_system: &mut AudioSystem,
+        audio_system: Option<&WorldAudio>,
         messenger: &mut Messenger,
         _screen_effects: &mut PlayerScreenEffects,
         charging_energy: f32,
@@ -141,9 +140,11 @@ impl HoleGun {
     ) {
         player.crosshair_target_size += 1.0;
 
-        audio_system.remove_sound(
-            self.charging_sound.take().expect("Holegun haven't charging sound on shoot")
-        );
+        if let Some(audio) = audio_system {
+            audio.remove_sound(
+                self.charging_sound.take()
+            );
+        }
 
         let volume_area = self
             .visual_element
@@ -152,14 +153,16 @@ impl HoleGun {
             .expect("Hole gun have not bolume areas in visual element")
             .pop().expect("Hole Gun doesn't have volume area on shoot");
         
-        audio_system.spawn_non_spatial_sound(
-            &self.holegun_shot_sound,
-            (charging_energy*0.9/ (MAX_CHARGING_TIME*2.0)).powf(1.6).clamp(0.1, 0.44), 
-        ((MAX_CHARGING_TIME*0.13+1.0) - charging_energy*0.5*0.2) as f64,
-            false,
-            true,
-            fyrox_sound::source::Status::Playing,
-        );
+        if let Some(audio) = audio_system {
+            audio.spawn_non_spatial_sound(
+                &self.holegun_shot_sound,
+                (charging_energy*0.9/ (MAX_CHARGING_TIME*2.0)).powf(1.6).clamp(0.1, 0.44),
+            ((MAX_CHARGING_TIME*0.13+1.0) - charging_energy*0.5*0.2) as f64,
+                false,
+                true,
+                fyrox_sound::source::Status::Playing,
+            );
+        }
 
         let from = player.get_eyes_position();
                 
@@ -332,8 +335,8 @@ impl Device for HoleGun {
             _player: &mut PlayerInnerState,
             _input: &ActionsFrameState,
             _physic_system: &PhysicsSystem,
-            _audio_system: &mut AudioSystem,
-            _ui_system: &mut HudView,
+            _audio_system: Option<&WorldAudio>,
+            _ui_system: &mut Option<HudView>,
             _messenger: &mut Messenger,
             _delta: f32,
         ) {
@@ -347,8 +350,8 @@ impl Device for HoleGun {
         screen_effects: &mut PlayerScreenEffects,
         input: &ActionsFrameState,
         physic_system: &PhysicsSystem,
-        audio_system: &mut AudioSystem,
-        ui_system: &mut HudView,
+        audio_system: Option<&WorldAudio>,
+        ui_system: &mut Option<HudView>,
         messenger: &mut Messenger,
         delta: f32,
     )
@@ -372,7 +375,7 @@ impl Device for HoleGun {
                     
                     // start charging
 
-                    self.charging_sound = Some(audio_system.spawn_non_spatial_sound(
+                    self.charging_sound = audio_system.and_then(|audio| audio.spawn_non_spatial_sound(
                         &self.holegun_charging_sound,
                         0.38,
                         1.2,
@@ -504,9 +507,11 @@ impl Device for HoleGun {
                     
                 } else {
 
-                    audio_system.remove_sound(
-                        self.charging_sound.take().expect("Holegun haven't charging sound on shoot")
-                    );
+                    if let Some(audio) = audio_system {
+                        audio.remove_sound(
+                            self.charging_sound.take()
+                        );
+                    }
             
                     let _volume_area = self
                         .visual_element
@@ -528,12 +533,14 @@ impl Device for HoleGun {
             self.energy = self.energy.clamp(0.0, MAX_ENERGY);
         }
 
-        let bar = match player.team {
-            Team::Red => ui_system.part(HudPart::EnergyGunBarRed),
-            Team::Blue => ui_system.part(HudPart::EnergyGunBarBlue),
-        };
+        if let Some(ui_system) = ui_system {
+            let bar = match player.team {
+                Team::Red => ui_system.part(HudPart::EnergyGunBarRed),
+                Team::Blue => ui_system.part(HudPart::EnergyGunBarBlue),
+            };
 
-        bar.set_bar_value(self.energy / MAX_ENERGY);
+            bar.set_bar_value(self.energy / MAX_ENERGY);
+        }
     }
 
     fn process_while_deactive(
@@ -542,8 +549,8 @@ impl Device for HoleGun {
             _player: &mut PlayerInnerState,
             _input: &ActionsFrameState,
             _physic_system: &PhysicsSystem,
-            _audio_system: &mut AudioSystem,
-            _ui_system: &mut HudView,
+            _audio_system: Option<&WorldAudio>,
+            _ui_system: &mut Option<HudView>,
             _messenger: &mut Messenger,
             delta: f32,
         ) {
@@ -558,8 +565,8 @@ impl Device for HoleGun {
         player_id: ActorID,
         player: &mut PlayerInnerState,
         physic_system: &PhysicsSystem,
-        audio_system: &mut AudioSystem,
-        ui_system: &mut HudView,
+        audio_system: Option<&WorldAudio>,
+        ui_system: &mut Option<HudView>,
         messenger: &mut Messenger,
         screen_effects: &mut PlayerScreenEffects,
     ) {
@@ -599,6 +606,7 @@ impl Device for HoleGun {
             .clear();
 
 
+        let Some(ui_system) = ui_system else { return };
         let bar = ui_system.part(HudPart::EnergyGunBarRed);
 
         bar.set_visibility(false);
@@ -617,10 +625,11 @@ impl Device for HoleGun {
         _player_id: ActorID,
         player: &mut PlayerInnerState,
         _physic_system: &PhysicsSystem,
-        _audio_system: &mut AudioSystem,
-        ui_system: &mut HudView,
+        _audio_system: Option<&WorldAudio>,
+        ui_system: &mut Option<HudView>,
         _messenger: &mut Messenger,
     ) {
+        let Some(ui_system) = ui_system else { return };
         let img = ui_system.part(HudPart::EnergyGunImage);
 
         img.set_visibility(true);
@@ -649,5 +658,37 @@ impl Device for HoleGun {
                 bar.set_visibility(false);
             }
         }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use winit::event::{ElementState, MouseButton};
+
+    #[test]
+    fn releasing_charge_fires_without_audio_or_hud() {
+        let (mut shared, descriptor) = crate::engine::tests::headless_map();
+        let resources = &mut shared.resources;
+        let mut gun = HoleGun::new(resources, 1., 1., 1., 1., Vec4::X);
+        let mut player = PlayerInnerState::new(resources, Transform::new(), true, true, Vec4::X, Vec4::Y, None, None);
+        let mut effects = PlayerScreenEffects::new(resources);
+        let physics = PhysicsSystem::new(&descriptor);
+        let mut messenger = Messenger::new();
+        for state in [ElementState::Pressed, ElementState::Released] {
+            shared.input.set_mouse_button_input(&MouseButton::Left, &state);
+            shared.input.update_frame_actions();
+            gun.process_input(7, &mut player, &mut effects, shared.input.actions(), &physics, None,
+                &mut None, &mut messenger, 0.1);
+            assert!(gun.charging_sound.is_none());
+            assert_eq!(gun.is_charging, state == ElementState::Pressed);
+            shared.input.reset_input();
+        }
+        assert_eq!(gun.current_shot_charging_energy, 0.);
+        assert!(gun.visual_element.volume_areas.as_ref().unwrap().is_empty());
+        assert_eq!(messenger.queued_broadcast_messages().filter(|msg| matches!(
+            msg.message, MessageType::SpecificActorMessage(SpecificActorMessage::SessionControllerMessage(
+                SessionControllerMessage::SendToPlayers(NetMessageToPlayer::RemoteDirectMessage(7,
+                    RemoteMessage::SpawnHoleGunShotActor(..) | RemoteMessage::SpawHoleGunMissActor(..)), _)
+            )))).count(), 1);
     }
 }

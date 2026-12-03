@@ -12,7 +12,7 @@ use crate::{
         }, ActorID
     },
     engine::{
-        shared_systems::audio::AudioSystem,
+        world::audio::WorldAudio,
         world::messenger::Messenger,
         shared_systems::input::ActionsFrameState,
         world::physics::PhysicsSystem,
@@ -50,8 +50,8 @@ impl Device for RotatorTool {
         _screen_effects: &mut PlayerScreenEffects,
         _input: &ActionsFrameState,
         _physic_system: &PhysicsSystem,
-        _audio_system: &mut AudioSystem,
-        _ui_system: &mut HudView,
+        _audio_system: Option<&WorldAudio>,
+        _ui_system: &mut Option<HudView>,
         _messenger: &mut Messenger,
         _delta: f32,
     ) {}
@@ -62,8 +62,8 @@ impl Device for RotatorTool {
             _player: &mut PlayerInnerState,
             _input: &ActionsFrameState,
             _physic_system: &PhysicsSystem,
-            _audio_system: &mut AudioSystem,
-            _ui_system: &mut HudView,
+            _audio_system: Option<&WorldAudio>,
+            _ui_system: &mut Option<HudView>,
             _messenger: &mut Messenger,
             _delta: f32,
         ) {
@@ -76,8 +76,8 @@ impl Device for RotatorTool {
         _player: &mut PlayerInnerState,
         _input: &ActionsFrameState,
         _physic_system: &PhysicsSystem,
-        _audio_system: &mut AudioSystem,
-        _ui_system: &mut HudView,
+        _audio_system: Option<&WorldAudio>,
+        _ui_system: &mut Option<HudView>,
         _messenger: &mut Messenger,
         _delta: f32,
     ) {}
@@ -87,8 +87,8 @@ impl Device for RotatorTool {
         _player_id: ActorID,
         _player: &mut PlayerInnerState,
         _physic_system: &PhysicsSystem,
-        _audio_system: &mut AudioSystem,
-        _ui_system: &mut HudView,
+        _audio_system: Option<&WorldAudio>,
+        _ui_system: &mut Option<HudView>,
         _messenger: &mut Messenger,
         _screen_effects: &mut PlayerScreenEffects,
     ) {
@@ -100,8 +100,8 @@ impl Device for RotatorTool {
         _player_id: ActorID,
         _player: &mut PlayerInnerState,
         _physic_system: &PhysicsSystem,
-        _audio_system: &mut AudioSystem,
-        _ui_system: &mut HudView,
+        _audio_system: Option<&WorldAudio>,
+        _ui_system: &mut Option<HudView>,
         _messenger: &mut Messenger,
     )
     {

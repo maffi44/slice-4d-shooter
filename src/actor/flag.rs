@@ -1,7 +1,7 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
-use crate::engine::shared_systems::audio::AudioSystem;
+use crate::engine::world::audio::WorldAudio;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
 use fyrox_sound::buffer::SoundBufferResource;
 use crate::engine::world::WorldContext;
@@ -105,8 +105,8 @@ pub const FLAG_AREA_PHYSICAL_RADIUS: f32 = 1.5;
 
 pub struct Flag
 {
-    flag_captured_sound: Option<SoundBufferResource>,
-    flag_returned_sound: Option<SoundBufferResource>,
+    flag_captured_sound: SoundBufferResource,
+    flag_returned_sound: SoundBufferResource,
 
 
     transform: Transform,
@@ -222,10 +222,10 @@ impl Flag
         ];
 
         Flag {
-            flag_captured_sound: resources.load_media(
+            flag_captured_sound: resources.load(
                 crate::embedded_asset!("sounds/flag_captured.wav"), Retention::Session,
             ),
-            flag_returned_sound: resources.load_media(
+            flag_returned_sound: resources.load(
                 crate::embedded_asset!("sounds/flag_returned.wav"), Retention::Session,
             ),
 
@@ -255,7 +255,7 @@ impl Flag
 
     pub fn set_flag_on_base_status(
         &mut self,
-        audio_system: &mut AudioSystem,
+        audio_system: Option<&WorldAudio>,
         messenger: &mut Messenger,
     )
     {
@@ -286,14 +286,16 @@ impl Flag
             _ => {}
         }
 
-        audio_system.spawn_non_spatial_sound(
-            &self.flag_returned_sound,
-            1.0,
-            1.0,
-            false,
-            true,
-            Status::Playing,
-        );
+        if let Some(audio) = audio_system {
+            audio.spawn_non_spatial_sound(
+                &self.flag_returned_sound,
+                1.0,
+                1.0,
+                false,
+                true,
+                Status::Playing,
+            );
+        }
         
         self.carrier_actor_id = None;
         self.status = FlagStatus::OnTheBase;
@@ -329,7 +331,7 @@ impl Flag
         &mut self,
         captured_by: ActorID,
         messenger: &mut Messenger,
-        audio_system: &mut AudioSystem,
+        audio_system: Option<&WorldAudio>,
     )
     {
         self.area.clear_containing_colliders_list();
@@ -368,18 +370,20 @@ impl Flag
             ]
         );
         
-        audio_system.spawn_spatial_sound(
-            &self.flag_captured_sound,
-            1.0,
-            1.0,
-            false,
-            true,
-            Status::Playing,
-            self.transform.get_position(),
-            1.0,
-            1.0,
-            15.0
-        );
+        if let Some(audio) = audio_system {
+            audio.spawn_spatial_sound(
+                &self.flag_captured_sound,
+                1.0,
+                1.0,
+                false,
+                true,
+                Status::Playing,
+                self.transform.get_position(),
+                1.0,
+                1.0,
+                15.0
+            );
+        }
     }
 
     /// Follows the carrier when the world renumbers it, without replaying capture effects or
@@ -632,10 +636,10 @@ impl Actor for Flag
         &mut self,
         message: &Message,
         world: &mut WorldContext,
-        shared: &mut EngineSharedSystems,
+        _shared: &mut EngineSharedSystems,
     ) {
         let messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
+        let audio_system = world.audio.as_deref();
 
         
         let from = message.from;
@@ -1007,7 +1011,6 @@ mod tests
         };
 
         let (mut shared, map) = headless_map();
-        let mut ui = Default::default();
         let physics = PhysicsSystem::new(&map);
         let time = WorldTimeSystem::new();
         let (mut actors, mut messenger) = world(); // A map actor already occupies OTHER.
@@ -1022,7 +1025,7 @@ mod tests
             )),
         };
         messenger.send_broadcast_message(joined);
-        messenger.process_messages(&mut actors, &physics, &time, &mut None, &mut ui, &mut shared);
+        messenger.process_messages(&mut actors, &physics, &time, &mut None, &mut None, &mut shared);
         assert_eq!(stored_flag(&actors).carrier_actor_id, None);
         stored_flag(&actors).request_target_position_from_carrier(&mut messenger);
         assert!(position_request_recipients(&messenger).is_empty());
@@ -1039,13 +1042,13 @@ mod tests
             sender: 0,
             command_type: CommandType::SpawnActor(Box::new(ActorWrapper::PlayersDoll(doll))),
         });
-        messenger.process_messages(&mut actors, &physics, &time, &mut None, &mut ui, &mut shared);
+        messenger.process_messages(&mut actors, &physics, &time, &mut None, &mut None, &mut shared);
         assert_eq!(stored_flag(&actors).carrier_actor_id, Some(OTHER));
         assert_eq!(stored_flag(&actors).target_position, Vec4::Y * 2.0);
 
         // The doll takes CARRIER from the other map actor. Its server peer ID is still OTHER.
         actors.change_id(OTHER, CARRIER, &mut messenger);
-        messenger.process_messages(&mut actors, &physics, &time, &mut None, &mut ui, &mut shared);
+        messenger.process_messages(&mut actors, &physics, &time, &mut None, &mut None, &mut shared);
         assert_follows(stored_flag(&actors), CARRIER, OTHER);
 
         // A fresh server capture after the doll was displaced must resolve the same peer.
@@ -1054,7 +1057,7 @@ mod tests
             let update = FlagMessage::SetFlagStatus(Team::Red, status).from_actor(0);
             messenger.send_direct_message(FLAG_ID, update);
         }
-        messenger.process_messages(&mut actors, &physics, &time, &mut None, &mut ui, &mut shared);
+        messenger.process_messages(&mut actors, &physics, &time, &mut None, &mut None, &mut shared);
         assert_follows(stored_flag(&actors), CARRIER, OTHER);
     }
 

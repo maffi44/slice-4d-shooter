@@ -7,8 +7,7 @@ use crate::actor::main_player::constants::*;
 use net_protocol::gameplay::Team;
 use fyrox_sound::buffer::SoundBufferResource;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
-use fyrox_core::pool::Handle;
-use fyrox_sound::source::SoundSource;
+use crate::engine::world::audio::SoundHandle;
 use glam::{Mat4, Vec4};
 
 use crate::{actor::session_controller::DEFAULT_TEAM, engine::{world::physics::{dynamic_collider::PlayersDollCollider, kinematic_collider::KinematicCollider}, }, engine::transform::Transform};
@@ -16,9 +15,9 @@ use crate::{actor::session_controller::DEFAULT_TEAM, engine::{world::physics::{d
 use super::{PlayerScreenEffects, CROSSHAIR_DECREASING_SPEED, CROSSHAIR_INCREASING_SPEED, CROSSHAIR_MAX_SIZE, CROSSHAIR_MIN_SIZE, CROSSHAIR_ROTATION_SPEED};
 
 pub struct PlayerInnerState {
-    pub(super) switch_weapon_sound: Option<SoundBufferResource>,
-    pub(super) player_died_sound: Option<SoundBufferResource>,
-    pub(super) player_hited_sound: Option<SoundBufferResource>,
+    pub(super) switch_weapon_sound: SoundBufferResource,
+    pub(super) player_died_sound: SoundBufferResource,
+    pub(super) player_hited_sound: SoundBufferResource,
 
     pub(crate) peer_id: Option<crate::actor::ActorID>,
     pub team: Team,
@@ -45,10 +44,10 @@ pub struct PlayerInnerState {
     pub player_previous_w_position: f32,
     pub after_death_timer: f32,
     pub saved_angle_of_rotation: Vec4,
-    pub rotating_around_w_sound_handle: Option<Handle<SoundSource>>,
+    pub rotating_around_w_sound_handle: Option<SoundHandle>,
     pub rotating_around_w_sound_pitch: f64,
     pub rotating_around_w_sound_gain: f32,
-    pub shifting_along_w_sound_handle: Option<Handle<SoundSource>>,
+    pub shifting_along_w_sound_handle: Option<SoundHandle>,
     pub shifting_along_w_sound_pitch: f64,
     pub shifting_along_w_sound_gain: f32,
     pub jumped_to_w_on_current_action: bool,
@@ -70,8 +69,8 @@ impl PlayerInnerState {
         is_enable: bool,
         weapon_offset: Vec4,
         eyes_offset: Vec4,
-        rotating_around_w_sound_handle: Option<Handle<SoundSource>>,
-        shifting_along_w_sound_handle: Option<Handle<SoundSource>>,
+        rotating_around_w_sound_handle: Option<SoundHandle>,
+        shifting_along_w_sound_handle: Option<SoundHandle>,
     ) -> Self {
 
         let collider_for_others = {
@@ -91,13 +90,13 @@ impl PlayerInnerState {
         let after_death_timer =  MIN_RESPAWN_TIMER;
 
         PlayerInnerState {
-            switch_weapon_sound: resources.load_media(
+            switch_weapon_sound: resources.load(
                 crate::embedded_asset!("sounds/switch_weapon.wav"), Retention::Session,
             ),
-            player_died_sound: resources.load_media(
+            player_died_sound: resources.load(
                 crate::embedded_asset!("sounds/player_died.wav"), Retention::Session,
             ),
-            player_hited_sound: resources.load_media(
+            player_hited_sound: resources.load(
                 crate::embedded_asset!("sounds/player_hited.wav"), Retention::Session,
             ),
 
@@ -196,7 +195,7 @@ impl PlayerInnerState {
         self.collider.get_collider_radius()
     }
 
-    pub fn process_crosshair_size_and_ui(&mut self, ui_system: &mut HudView, delta: f32)
+    pub fn process_crosshair_size_and_ui(&mut self, ui_system: &mut Option<HudView>, delta: f32)
     {
         if self.crosshair_rotation <= self.crosshair_target_rotation
         {
@@ -229,24 +228,13 @@ impl PlayerInnerState {
                 .max(CROSSHAIR_MIN_SIZE);
         }
 
-        let crosshair = ui_system.part(HudPart::Crosshair);
-
-        crosshair.set_relative_height(self.crosshair_size);
-        crosshair.set_rotation_around_rect_center(self.crosshair_rotation);
-
-        if self.show_crosshaier_hit_mark_timer > 0.0
-        {
-            let crosshair_hit_mark = ui_system.part(HudPart::CrosshairHitMark);
-    
-            crosshair_hit_mark.set_visibility(true);
-
-            self.show_crosshaier_hit_mark_timer -= delta;
-        }
-        else
-        {
-            let crosshair_hit_mark = ui_system.part(HudPart::CrosshairHitMark);
-    
-            crosshair_hit_mark.set_visibility(false);
+        let hit = self.show_crosshaier_hit_mark_timer > 0.0;
+        if hit { self.show_crosshaier_hit_mark_timer -= delta; }
+        if let Some(ui) = ui_system {
+            let crosshair = ui.part(HudPart::Crosshair);
+            crosshair.set_relative_height(self.crosshair_size);
+            crosshair.set_rotation_around_rect_center(self.crosshair_rotation);
+            ui.part(HudPart::CrosshairHitMark).set_visibility(hit);
         }
     }
 

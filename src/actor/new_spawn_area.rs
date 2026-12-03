@@ -101,10 +101,9 @@ impl Actor for NewSpawnArea
         &mut self,
         message: &Message,
         world: &mut WorldContext,
-        shared: &mut EngineSharedSystems,
+        _shared: &mut EngineSharedSystems,
     ) {
         let messenger = &mut *world.messenger;
-        let _audio_system = &mut shared.audio;
 
         
         let _from = message.from;

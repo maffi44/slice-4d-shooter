@@ -2,7 +2,7 @@
 // Copyright (C) 2023-2026  Timofei Molokov
 
 use crate::actor::hud::{HudPart, HudView};
-use crate::engine::shared_systems::audio::AudioSystem;
+use crate::engine::world::audio::WorldAudio;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
 use fyrox_sound::buffer::SoundBufferResource;
 use crate::actor::session_controller::send_to_session_controller;
@@ -53,7 +53,7 @@ const SHOOTING_SPREAD_DCR_SPEED: f32 = 15.0;
 const CROSSHAIR_INCREASE_ON_SHOOT: f32 = 0.2;
 
 pub struct MachineGun {
-    machinegun_shot_sound: Option<SoundBufferResource>,
+    machinegun_shot_sound: SoundBufferResource,
 
     temperature: f32,
     shooting_spread: f32,
@@ -79,7 +79,7 @@ impl MachineGun {
     ) -> Self {
 
         MachineGun {
-            machinegun_shot_sound: resources.load_media(
+            machinegun_shot_sound: resources.load(
                 crate::embedded_asset!("sounds/machinegun_shot.wav"), Retention::Session,
             ),
 
@@ -109,17 +109,19 @@ impl MachineGun {
         player: &mut PlayerInnerState,
         _screen_effects: &mut PlayerScreenEffects,
         physic_system: &PhysicsSystem,
-        audio_system: &mut AudioSystem,
+        audio_system: Option<&WorldAudio>,
         messenger: &mut Messenger,
     ) {
-        audio_system.spawn_non_spatial_sound(
-            &self.machinegun_shot_sound,
-            0.33,
-            1.1,
-            false,
-            true,
-            fyrox_sound::source::Status::Playing,
-        );
+        if let Some(audio) = audio_system {
+            audio.spawn_non_spatial_sound(
+                &self.machinegun_shot_sound,
+                0.33,
+                1.1,
+                false,
+                true,
+                fyrox_sound::source::Status::Playing,
+            );
+        }
 
         let from = player.get_eyes_position();
 
@@ -282,8 +284,8 @@ impl Device for MachineGun {
         screen_effects: &mut PlayerScreenEffects,
         input: &ActionsFrameState,
         physic_system: &PhysicsSystem,
-        audio_system: &mut AudioSystem,
-        ui_system: &mut HudView,
+        audio_system: Option<&WorldAudio>,
+        ui_system: &mut Option<HudView>,
         messenger: &mut Messenger,
         delta: f32,
     ) {
@@ -319,17 +321,19 @@ impl Device for MachineGun {
             }
         }
 
-        let bar = match player.team {
-            Team::Red => ui_system.part(HudPart::MachinegunBarRed),
-            Team::Blue => ui_system.part(HudPart::MachinegunBarBlue),
-        };
+        if let Some(ui_system) = ui_system {
+            let bar = match player.team {
+                Team::Red => ui_system.part(HudPart::MachinegunBarRed),
+                Team::Blue => ui_system.part(HudPart::MachinegunBarBlue),
+            };
 
-        let value = {
-            (self.temperature / MAX_TEMPERTURE)
-                .clamp(0.0, 1.0)
-        };
+            let value = {
+                (self.temperature / MAX_TEMPERTURE)
+                    .clamp(0.0, 1.0)
+            };
 
-        bar.set_bar_value(value);
+            bar.set_bar_value(value);
+        }
     }
 
     fn process_while_player_is_not_alive(
@@ -338,8 +342,8 @@ impl Device for MachineGun {
             _player: &mut PlayerInnerState,
             _input: &ActionsFrameState,
             _physic_system: &PhysicsSystem,
-            _audio_system: &mut AudioSystem,
-            _ui_system: &mut HudView,
+            _audio_system: Option<&WorldAudio>,
+            _ui_system: &mut Option<HudView>,
             _messenger: &mut Messenger,
             _delta: f32,
         ) {
@@ -352,25 +356,27 @@ impl Device for MachineGun {
             player: &mut PlayerInnerState,
             _input: &ActionsFrameState,
             _physic_system: &PhysicsSystem,
-            _audio_system: &mut AudioSystem,
-            ui_system: &mut HudView,
+            _audio_system: Option<&WorldAudio>,
+            ui_system: &mut Option<HudView>,
             _messenger: &mut Messenger,
             delta: f32,
         ) {
             self.cool_machinegun(delta);
             self.time_from_prev_shot += delta;
 
-            let bar = match player.team {
-                Team::Red => ui_system.part(HudPart::MachinegunBarRed),
-                Team::Blue => ui_system.part(HudPart::MachinegunBarBlue),
-            };
+            if let Some(ui_system) = ui_system {
+                let bar = match player.team {
+                    Team::Red => ui_system.part(HudPart::MachinegunBarRed),
+                    Team::Blue => ui_system.part(HudPart::MachinegunBarBlue),
+                };
 
-            let value = {
-                (self.temperature / MAX_TEMPERTURE)
-                    .clamp(0.0, 1.0)
-            };
+                let value = {
+                    (self.temperature / MAX_TEMPERTURE)
+                        .clamp(0.0, 1.0)
+                };
 
-            bar.set_bar_value(value);
+                bar.set_bar_value(value);
+            }
     }
 
     fn deactivate(
@@ -378,12 +384,13 @@ impl Device for MachineGun {
             _player_id: ActorID,
             _player: &mut PlayerInnerState,
             _physic_system: &PhysicsSystem,
-            _audio_system: &mut AudioSystem,
-            ui_system: &mut HudView,
+            _audio_system: Option<&WorldAudio>,
+            ui_system: &mut Option<HudView>,
             _messenger: &mut Messenger,
             _screen_effects: &mut PlayerScreenEffects,
         ) {
 
+            let Some(ui_system) = ui_system else { return };
             let bar = ui_system.part(HudPart::MachinegunBarRed);
 
             bar.set_visibility(false);
@@ -402,10 +409,11 @@ impl Device for MachineGun {
             _player_id: ActorID,
             player: &mut PlayerInnerState,
             _physic_system: &PhysicsSystem,
-            _audio_system: &mut AudioSystem,
-            ui_system: &mut HudView,
+            _audio_system: Option<&WorldAudio>,
+            ui_system: &mut Option<HudView>,
             _messenger: &mut Messenger,
         ) {
+            let Some(ui_system) = ui_system else { return };
             let img = ui_system.part(HudPart::MachinegunImage);
 
             img.set_visibility(true);

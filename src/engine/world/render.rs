@@ -54,30 +54,30 @@ pub struct WorldRenderSystem {
 }
 
 impl WorldRenderSystem {
-    pub fn new(
+    pub(in crate::engine) fn new(
         descriptor: &WorldDescriptor,
         config: WorldRenderConfig,
         shared: &mut EngineSharedSystems,
-    ) -> Option<Self> {
-        let gpu = shared.gpu.as_ref()?;
-        let scheduler = shared.render.as_mut()?;
-        let descriptor_gpu = descriptor.gpu.as_ref()?;
+    ) -> Self {
+        let gpu = shared.gpu.as_ref().expect("validated graphics host");
+        let scheduler = shared.render.as_mut().expect("validated graphics host");
+        let descriptor_gpu = descriptor.gpu.as_ref().expect("validated graphical descriptor");
         let render_data = RenderData::new(descriptor.static_render_data().clone());
         let buffers = WorldGpuBuffers::new(gpu, &render_data);
         let scene_groups = buffers.bind_scene(
             gpu,
-            descriptor_gpu.sky.data_ref().value(),
+            descriptor_gpu.sky.data_ref().value().as_ref().expect("prepared sky"),
             &descriptor.skybox.filter.sampler(&gpu.device),
         );
         let slot = Arc::new(WorldRenderShared::new(&config));
         let texture_id = scheduler.register_world(&slot);
-        Some(Self {
+        Self {
             texture_id,
             shared: slot,
             gpu: gpu.clone(),
             runtime: shared.runtime.handle().clone(),
             scene: Draw {
-                pipeline: descriptor_gpu.main.data_ref().value().clone(),
+                pipeline: descriptor_gpu.main.data_ref().value().as_ref().expect("prepared scene").clone(),
                 groups: scene_groups,
             },
             buffers,
@@ -92,7 +92,7 @@ impl WorldRenderSystem {
             hud_packet:Default::default(),
             dynamic_textures: Vec::new(),
             dirty: Arc::new(AtomicBool::new(true)),
-        })
+        }
     }
 
     /// All scene variants consume the same level specialization and instance buffers.
@@ -144,11 +144,12 @@ impl WorldRenderSystem {
             if let std::task::Poll::Ready(result) = resource.try_read(|asset| asset.value().clone())
             {
                 match result {
-                    Ok(pipeline) => {
+                    Ok(Ok(pipeline)) => {
                         self.scene.pipeline = pipeline;
                         self.main = resource.clone();
                         self.dirty.store(true, Ordering::Release);
                     }
+                    Ok(Err(_)) => log::error!("Replacing scene pipeline requires a GPU"),
                     Err(error) => log::error!("Replacing scene pipeline failed: {error:?}"),
                 }
                 self.pending_scene = None;

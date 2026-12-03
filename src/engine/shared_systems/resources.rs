@@ -49,7 +49,6 @@ macro_rules! embedded_asset {
 
 /// Maps a caller's typed key to the path Fyrox uses for cache identity and loader selection.
 pub trait Asset: TypedResourceData {
-    const REQUIRES_GPU: bool = false;
     fn manager_path(key: &str) -> Result<Cow<'_, Path>, String>;
 }
 
@@ -166,17 +165,8 @@ impl ResourceLoader<'_> {
     /// the catalog. Other assets search the catalog first. Retention also applies to cache hits.
     pub fn load<T: Asset>(&mut self, key: &str, retention: Retention) -> Resource<T> {
         let resource = match T::manager_path(key) {
-            Ok(path) if T::REQUIRES_GPU && self.system.headless => Resource::new_load_error(
-                ResourceKind::External,
-                path.into_owned(),
-                LoadError::new(format!("Resource {key} requires a GPU in headless mode")),
-            ),
             Ok(path) => {
-                let mut resource: Resource<T> = self.system.manager.request(path.as_ref());
-                // A prior headless HUD binding may have registered the identity only.
-                if self.system.headless && resource.clone().into_untyped().is_unloaded() {
-                    self.system.manager.request_resource(&mut resource);
-                }
+                let resource: Resource<T> = self.system.manager.request(path.as_ref());
                 if matches!(retention, Retention::Session) {
                     self.system
                         .retained
@@ -195,21 +185,10 @@ impl ResourceLoader<'_> {
         resource
     }
 
-    /// Widget image identity exists even when the host does not decode display-only pixels.
-    pub fn hud_texture(&mut self, key: &str) -> Resource<Texture> {
-        if !self.system.headless {
-            return self.load(key, Retention::WhileUsed);
-        }
-        match Texture::manager_path(key) {
-            Ok(path) => self.system.manager.find(path.as_ref()),
-            Err(error) => Resource::new_load_error(ResourceKind::External, key.into(), LoadError::new(error)),
-        }
+    pub(in crate::engine) fn belongs_to(&self, system: &Weak<ResourceSystem>) -> bool {
+        system.as_ptr() == Arc::as_ptr(&self.system)
     }
 
-    /// Headless callers skip optional media before performing any work or recording dependencies.
-    pub fn load_media<T: Asset>(&mut self, key: &str, retention: Retention) -> Option<Resource<T>> {
-        (!self.system.headless).then(|| self.load(key, retention))
-    }
 }
 
 /// Inspect a typed handle once during a tick. Contention can wait for the next tick.
@@ -309,15 +288,13 @@ pub enum Retention {
 pub(in crate::engine) struct ResourceSystem {
     manager: ResourceManager,
     retained: Mutex<HashSet<UntypedResource>>,
-    headless: bool,
 }
 
 impl ResourceSystem {
-    /// A graphical loader publishes the device once. None selects headless preparation.
+    /// A graphical loader publishes the device once. An absent provider resolves GPU requests with GpuUnavailable.
     pub fn new(runtime: Handle, gpu: Option<watch::Receiver<Option<GpuContext>>>) -> Arc<Self> {
         Arc::new_cyclic(|resources| {
             let manager = ResourceManager::new(Arc::new(LoaderOwnedIo), Default::default());
-            let headless = gpu.is_none();
             {
                 let state = manager.state();
                 // Loaders resolve their own sources, so there is no asset folder to scan.
@@ -325,17 +302,15 @@ impl ResourceSystem {
                 let mut loaders = state.loaders.lock();
                 loaders.set(SoundLoader(runtime.clone()));
                 loaders.set(PngTextureLoader(runtime.clone()));
-                graphics::register(&mut loaders, runtime.clone(), gpu.clone(), resources.clone());
+                graphics::register(&mut loaders, runtime.clone(), gpu, resources.clone());
                 loaders.set(WorldLoader {
                     resources: resources.clone(),
-                    graphical: !headless,
                     runtime,
                 });
             }
             Self {
                 manager,
                 retained: Default::default(),
-                headless,
             }
         })
     }
@@ -439,7 +414,6 @@ impl ResourceData for WorldResource {
 
 struct WorldLoader {
     resources: Weak<ResourceSystem>,
-    graphical: bool,
     runtime: Handle,
 }
 
@@ -452,7 +426,6 @@ impl FyroxResourceLoader for WorldLoader {
     }
     fn load(&self, path: PathBuf, _: Arc<dyn ResourceIo>) -> BoxedLoaderFuture {
         let resources = self.resources.clone();
-        let graphical = self.graphical;
         load_on_runtime(&self.runtime, async move {
             let resources = resources.upgrade().ok_or("Engine has shut down")?;
             let key = path.with_extension("json").to_str().ok_or("Invalid level path")?.to_owned();
@@ -460,13 +433,10 @@ impl FyroxResourceLoader for WorldLoader {
             let source = loader.load::<LevelResource>(&key, Retention::WhileUsed).await
                 .map_err(|e| format!("{key}: {e:?}"))?;
             let level = source.data_ref().value().clone();
-            let gpu = if graphical {
-                Some(WorldDescriptorGpu {
-                    main: RenderPipelineResource::request(&mut loader, level.shader,
-                        Some(key.as_str())),
-                    sky: loader.load::<CubemapTexture>(&level.skybox.path, Retention::WhileUsed),
-                })
-            } else { None };
+            let gpu = WorldDescriptorGpu {
+                main: RenderPipelineResource::request(&mut loader, level.shader, Some(&key)),
+                sky: loader.load::<CubemapTexture>(&level.skybox.path, Retention::WhileUsed),
+            };
             let descriptor = WorldDescriptor::prepare(key, source, gpu, resources).await
                 .map_err(|e| format!("{}: {e}", level.source_origin))?;
             Ok(LoaderPayload::new(WorldResource(Some(Arc::new(

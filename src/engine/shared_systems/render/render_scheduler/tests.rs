@@ -15,7 +15,7 @@ use crate::engine::{
     world::{
         render::{DynamicTextureType, ScannerPlane, WorldRenderSystem},
         world_descriptor::{WorldDescriptor, WorldDescriptorGpu},
-        WorldConfig,
+        WorldConfig, WorldAudioOutput,
     },
 };
 
@@ -44,7 +44,9 @@ fn offscreen_worlds_and_dynamic_images() {
     let world = loader.load::<WorldResource>(level_key, Retention::Session);
     let ready = runtime.block_on(world).unwrap();
     let descriptor = ready.data_ref().0.as_ref().unwrap().clone();
-    let mut shared = EngineSharedSystems::new(true, runtime, Default::default(), loader);
+    let mut shared = EngineSharedSystems::new(Some(crate::engine::shared_systems::audio::AudioSystem::new(
+        fyrox_sound::engine::SoundEngine::without_device(),
+    )), runtime, Default::default(), loader);
     shared.gpu = Some(gpu.clone());
     let (sender, inbox) = mpsc::channel();
     shared.render = Some(RenderScheduler {
@@ -60,12 +62,19 @@ fn offscreen_worlds_and_dynamic_images() {
         render_rate: 1,
         with_upscale: Some(true),
     };
-    let mut parent = descriptor.give_me_world(
+    let mut simulation = descriptor.construct_world(WorldConfig { graphics: None, audio: None }, &mut shared).unwrap();
+    let audible = descriptor.construct_world(WorldConfig { graphics: None, audio: Some(WorldAudioOutput::Direct) }, &mut shared).unwrap();
+    assert!(simulation.graphics.is_none() && audible.graphics.is_none());
+    assert!(inbox.try_recv().is_err());
+    assert_eq!(shared.audio.as_ref().unwrap().engine.state().contexts().len(), 1);
+    drop(audible);
+    let mut parent = descriptor.construct_world(
         WorldConfig {
-            render: Some(config),
+            graphics: Some(config),
+            audio: Some(WorldAudioOutput::Direct),
         },
         &mut shared,
-    );
+    ).unwrap();
     // A different sky uses the original BSP specialization but binds a different cube.
     let fixture = std::env::temp_dir().join(fyrox_core::uuid::Uuid::new_v4().to_string());
     std::fs::create_dir(&fixture).unwrap();
@@ -100,7 +109,7 @@ fn offscreen_worlds_and_dynamic_images() {
         .block_on(WorldDescriptor::prepare(
             descriptor.level_key.clone(),
             level,
-            Some(WorldDescriptorGpu { main, sky }),
+            WorldDescriptorGpu { main, sky },
             system.clone(),
         ))
         .unwrap();
@@ -109,21 +118,36 @@ fn offscreen_worlds_and_dynamic_images() {
         variant.gpu.as_ref().unwrap().sky.key(),
         descriptor.gpu.as_ref().unwrap().sky.key()
     );
+    // The same missing face is skipped without a device and fails the required sky on this host.
+    let broken = fixture.join("broken.cubemap");
+    let faces: std::collections::BTreeMap<_, _> = faces.map(|face| (face, "absent.png")).into();
+    std::fs::write(&broken, serde_json::to_vec(&faces).unwrap()).unwrap();
+    let cpu = ResourceSystem::new(shared.runtime.handle().clone(), None);
+    let sky_key = broken.to_str().unwrap();
+    let skipped = shared.runtime.block_on(cpu.loader().load::<CubemapTexture>(sky_key, Retention::WhileUsed)).unwrap();
+    assert!(skipped.data_ref().value().is_err());
+    let mut json: serde_json::Value = serde_json::from_slice(include_bytes!("../../../../assets/maps/capture_the_flag_map.json")).unwrap();
+    json["visual_settings_of_environment"]["sky_box"] = sky_key.into();
+    let bad_map = fixture.join("broken-level.json");
+    std::fs::write(&bad_map, serde_json::to_vec(&json).unwrap()).unwrap();
+    let failure = shared.runtime.block_on(shared.resources.load::<WorldResource>(bad_map.to_str().unwrap(), Retention::WhileUsed)).unwrap_err();
+    assert!(format!("{failure:?}").contains("absent.png"));
     std::fs::remove_dir_all(fixture).unwrap();
 
-    let child = variant.give_me_world(
+    let child = variant.construct_world(
         WorldConfig {
-            render: Some(WorldRenderConfig {
+            audio: None,
+            graphics: Some(WorldRenderConfig {
                 render_rate: 2,
                 with_upscale: Some(false),
                 ..config
             }),
         },
         &mut shared,
-    );
+    ).unwrap();
     // An ordinary Fyrox image can sample the child without readback or pixel uploads.
     use fyrox_ui::{image::ImageBuilder, widget::WidgetBuilder};
-    let ctx = &mut parent.ui.widgets().build_ctx();
+    let ctx = &mut parent.graphics.as_mut().unwrap().ui.widgets().build_ctx();
     ImageBuilder::new(
         WidgetBuilder::new()
             .with_z_index(5)
@@ -149,7 +173,7 @@ fn offscreen_worlds_and_dynamic_images() {
         RenderPipelineResource::request(&mut shared.resources, BuiltinPipelineType::Scanner, None);
     assert_eq!(p1.key(), p2.key());
     shared.runtime.block_on(p1).unwrap();
-    let mut texture_world = WorldRenderSystem::new(&descriptor, config, &mut shared).unwrap();
+    let mut texture_world = WorldRenderSystem::new(&descriptor, config, &mut shared);
     let minimap = texture_world.create_dynamic_texture(
         &mut shared.resources,
         DynamicTextureType::XwzMinimap,
@@ -161,6 +185,13 @@ fn offscreen_worlds_and_dynamic_images() {
     let waiting_system = ResourceSystem::new(shared.runtime.handle().clone(), Some(pending_device));
     let mut pending_loader = waiting_system.loader();
     // Invalid instance inputs must finish validation even while the pipeline waits for a device.
+    let mut cpu_loader = ResourceSystem::new(shared.runtime.handle().clone(), None).loader();
+    let unavailable = texture_world.create_dynamic_texture(
+        &mut cpu_loader, DynamicTextureType::Scanner(ScannerPlane::Zx), UVec2::ONE,
+    );
+    let error = shared.runtime.block_on(unavailable.ready()).unwrap_err();
+    assert!(error.contains("requires a GPU"));
+    assert_eq!(unavailable.try_ready(), Some(Err(error)));
     let bad_size = texture_world.create_dynamic_texture(
         &mut pending_loader,
         DynamicTextureType::Scanner(ScannerPlane::Zx),
@@ -213,6 +244,12 @@ fn offscreen_worlds_and_dynamic_images() {
     slots.retain(|slot| slot.shared.strong_count() > 0);
     assert_eq!(slots.len(), 2);
     assert_eq!(slots[0].plan.as_ref().unwrap().textures.len(), 2);
+    // An unavailable replacement must not publish a new draw over the working scene.
+    let replacement = RenderPipelineResource::request(&mut cpu_loader, BuiltinPipelineType::Obstacle, Some(level_key));
+    shared.runtime.block_on(replacement).unwrap();
+    parent.graphics.as_mut().unwrap().render.set_scene(&mut cpu_loader, BuiltinPipelineType::Obstacle).unwrap();
+    parent.simulate(&mut shared);
+    assert!(inbox.try_recv().is_err());
     // Solid scene inputs make the producer's first visible pixel and stale-image removal observable.
     let present = create_upscale_pipeline(&gpu, gpu.output_format, "fs_present");
     let mut setup = gpu.device.create_command_encoder(&Default::default());
@@ -275,7 +312,7 @@ fn offscreen_worlds_and_dynamic_images() {
         parent.simulate(&mut shared);
     }
     assert_eq!(
-        parent.ui.widgets()[intrinsic].desired_size(),
+        parent.graphics.as_mut().unwrap().ui.widgets()[intrinsic].desired_size(),
         fyrox_core::algebra::Vector2::new(8., 6.)
     );
     frame(&mut slots);
@@ -301,7 +338,7 @@ fn offscreen_worlds_and_dynamic_images() {
         24
     );
     // The old layout can still draw its retained view while simulation observes the new aspect.
-    assert_eq!(parent.ui.widgets()[intrinsic].desired_size().x, 8.);
+    assert_eq!(parent.graphics.as_mut().unwrap().ui.widgets()[intrinsic].desired_size().x, 8.);
     assert_eq!(
         read_frame(&gpu, &present, &slots[0]).get_pixel(10, 15).0,
         [0, 255, 0, 255]
@@ -310,7 +347,7 @@ fn offscreen_worlds_and_dynamic_images() {
         parent.simulate(&mut shared);
     }
     assert_eq!(
-        parent.ui.widgets()[intrinsic].desired_size(),
+        parent.graphics.as_mut().unwrap().ui.widgets()[intrinsic].desired_size(),
         fyrox_core::algebra::Vector2::new(9., 6.)
     );
     frame(&mut slots);
@@ -422,6 +459,33 @@ fn offscreen_worlds_and_dynamic_images() {
     );
     super::super::fyrox_hud::tests::check_packet_replacement(&gpu);
     check_scanner_fade(&gpu, &mut slots, &mut frame, &present);
+    shared.input.reset_input();
+    shared.input.update_frame_actions();
+    let graphical_child = crate::engine::world::construction_tests::nested_view(
+        &mut simulation, config, &mut shared,
+    );
+    crate::engine::world::construction_tests::check_actor_hud(graphical_child, &mut shared);
+    crate::engine::world::construction_tests::compare_scanners(&mut simulation, &mut parent, &mut shared);
+
+    crate::engine::world::construction_tests::check_alternative_cameras(&descriptor, Some(config), &system, &mut shared);
+
+    // Exercise presentation at the Engine replacement boundary as well.
+    drop(parent);
+    let mut engine = crate::engine::Engine::new(crate::engine::LoadedEngine {
+        shared, descriptor: descriptor.clone(), resource_system: system,
+    }, None).unwrap();
+    let graphical = || WorldConfig { graphics: Some(config), audio: Some(WorldAudioOutput::Direct) };
+    engine.replace_root(descriptor.clone(), graphical()).unwrap();
+    let before = engine.root_world.as_ref().unwrap().output_texture_id().unwrap();
+    assert!(inbox.try_iter().any(|msg| matches!(msg, RenderLoopMessage::PresentWorld(Some(id)) if id == before)));
+    inbox.try_iter().for_each(drop);
+    let invalid = WorldConfig { graphics: Some(config), audio: Some(WorldAudioOutput::Spatial) };
+    assert_eq!(engine.replace_root(descriptor.clone(), invalid), Err(crate::engine::world::WorldCreateError::SpatialAudioNotImplemented));
+    assert_eq!(engine.root_world.as_ref().unwrap().output_texture_id(), Some(before));
+    assert!(inbox.try_recv().is_err());
+    engine.replace_root(descriptor, graphical()).unwrap();
+    assert_ne!(engine.root_world.as_ref().unwrap().output_texture_id(), Some(before));
+    assert_eq!(engine.shared.audio.as_ref().unwrap().engine.state().contexts().len(), 1);
 }
 
 // Two contacts with the same projection add to alpha 2 in the scanner shader.

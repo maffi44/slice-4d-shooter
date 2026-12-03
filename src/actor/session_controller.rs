@@ -112,10 +112,10 @@ pub fn send_to_session_controller(
 pub struct SessionController
 {
     hud: crate::actor::hud::ActorHud,
-    get_score_sound: Option<SoundBufferResource>,
-    lost_score_sound: Option<SoundBufferResource>,
-    team_lost_sound: Option<SoundBufferResource>,
-    team_win_sound: Option<SoundBufferResource>,
+    get_score_sound: SoundBufferResource,
+    lost_score_sound: SoundBufferResource,
+    team_lost_sound: SoundBufferResource,
+    team_win_sound: SoundBufferResource,
 
 
     transform: Transform,
@@ -150,16 +150,16 @@ impl SessionController
     {
         let session_controller = SessionController {
             hud: crate::actor::hud::ActorHud::session(resources),
-            get_score_sound: resources.load_media(
+            get_score_sound: resources.load(
                 crate::embedded_asset!("sounds/get_score.wav"), Retention::Session,
             ),
-            lost_score_sound: resources.load_media(
+            lost_score_sound: resources.load(
                 crate::embedded_asset!("sounds/lost_score.wav"), Retention::Session,
             ),
-            team_lost_sound: resources.load_media(
+            team_lost_sound: resources.load(
                 crate::embedded_asset!("sounds/team_lost.wav"), Retention::Session,
             ),
-            team_win_sound: resources.load_media(
+            team_win_sound: resources.load(
                 crate::embedded_asset!("sounds/team_win.wav"), Retention::Session,
             ),
 
@@ -278,7 +278,7 @@ impl SessionController
 impl Actor for SessionController
 {
     fn on_added_to_world(&mut self, world: &mut WorldContext, _: &mut EngineSharedSystems) {
-        self.hud.attach(world.ui.widgets(), "Match HUD", 1);
+        self.hud.attach(world.graphics.as_deref_mut().map(|g| g.ui.widgets()), "Match HUD", 1);
     }
     fn on_world_started(
         &mut self,
@@ -339,7 +339,7 @@ impl Actor for SessionController
         shared: &mut EngineSharedSystems,
     ) {
         let delta = world.time.delta();
-        let ui_system = &mut self.hud.view(world.ui.widgets());
+        let ui_system = &mut self.hud.world_view(world.graphics.as_deref_mut());
 
         
         process_ui_animation(
@@ -412,8 +412,8 @@ impl Actor for SessionController
         }
 
         let messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
-        let ui_system = &mut self.hud.view(world.ui.widgets());
+        let audio_system = world.audio.as_deref();
+        let ui_system = &mut self.hud.world_view(world.graphics.as_deref_mut());
 
         
         match &message.message {
@@ -440,11 +440,12 @@ impl Actor for SessionController
                                 {
                                     Team::Red =>
                                     {
-                                        let elem = ui_system.part(HudPart::RedTeamBacklight);
-                                        elem.set_visibility(true);
-                                        
-                                        let elem = ui_system.part(HudPart::JoinRedTeamTitle);
-                                        elem.set_visibility(true);
+                                        if let Some(ui_system) = ui_system {
+                                            let elem = ui_system.part(HudPart::RedTeamBacklight);
+                                            elem.set_visibility(true);
+                                            let elem = ui_system.part(HudPart::JoinRedTeamTitle);
+                                            elem.set_visibility(true);
+                                        }
 
                                         self.show_red_team_backlight_timer = SHOW_TEAM_JOIN_TITLE_TIME;
                                         self.show_join_red_team_title_timer = SHOW_TEAM_JOIN_TITLE_TIME;
@@ -453,11 +454,12 @@ impl Actor for SessionController
 
                                     Team::Blue =>
                                     {
-                                        let elem = ui_system.part(HudPart::BlueTeamBacklight);
-                                        elem.set_visibility(true);
-                                        
-                                        let elem = ui_system.part(HudPart::JoinBlueTeamTitle);
-                                        elem.set_visibility(true);
+                                        if let Some(ui_system) = ui_system {
+                                            let elem = ui_system.part(HudPart::BlueTeamBacklight);
+                                            elem.set_visibility(true);
+                                            let elem = ui_system.part(HudPart::JoinBlueTeamTitle);
+                                            elem.set_visibility(true);
+                                        }
 
                                         self.show_blue_team_backlight_timer = SHOW_TEAM_JOIN_TITLE_TIME;
                                         self.show_join_blue_team_title_timer = SHOW_TEAM_JOIN_TITLE_TIME;
@@ -488,48 +490,20 @@ impl Actor for SessionController
                                         ]
                                     );
 
-                                    let elem = ui_system.part(HudPart::RedTeamBacklight);
-                                    elem.set_visibility(true);
+                                    if let Some(ui_system) = ui_system {
+                                        let elem = ui_system.part(HudPart::RedTeamBacklight);
+                                        elem.set_visibility(true);
+                                    }
 
                                     self.show_red_team_backlight_timer = SHOW_TEAM_BACKLIGHT_TIME;
 
-                                    match self.your_team {
-                                        Team::Red =>
-                                        {
-                                            audio_system.spawn_non_spatial_sound(
-                                                &self.get_score_sound,
-                                                1.0,
-                                                1.0,
-                                                false,
-                                                true,
-                                                Status::Playing
-                                            );
-                                        }
-                                        Team::Blue =>
-                                        {
-                                            if self.observer_mode
-                                            {
-                                                audio_system.spawn_non_spatial_sound(
-                                                    &self.get_score_sound,
-                                                    1.0,
-                                                    1.0,
-                                                    false,
-                                                    true,
-                                                    Status::Playing
-                                                );
-                                            }
-                                            else
-                                            {
-                                                audio_system.spawn_non_spatial_sound(
-                                                    &self.lost_score_sound,
-                                                    1.0,
-                                                    1.0,
-                                                    false,
-                                                    true,
-                                                    Status::Playing
-                                                ); 
-                                            }
-                                        }
+                                    if let Some(audio) = audio_system {
+                                        let cue = if self.observer_mode || self.your_team == Team::Red {
+                                            &self.get_score_sound
+                                        } else {
+                                            &self.lost_score_sound
+                                        };
+                                        audio.spawn_non_spatial_sound(cue, 1.0, 1.0, false, true, Status::Playing);
                                     }
                                 }
                                 if *new_blue_team_score > self.blue_team_score
@@ -550,48 +524,20 @@ impl Actor for SessionController
                                         ]
                                     );
 
-                                    let elem = ui_system.part(HudPart::BlueTeamBacklight);
-                                    elem.set_visibility(true);
+                                    if let Some(ui_system) = ui_system {
+                                        let elem = ui_system.part(HudPart::BlueTeamBacklight);
+                                        elem.set_visibility(true);
+                                    }
 
                                     self.show_blue_team_backlight_timer = SHOW_TEAM_BACKLIGHT_TIME;
 
-                                    match self.your_team {
-                                        Team::Red =>
-                                        {
-                                            if self.observer_mode
-                                            {
-                                                audio_system.spawn_non_spatial_sound(
-                                                    &self.get_score_sound,
-                                                    1.0,
-                                                    1.0,
-                                                    false,
-                                                    true,
-                                                    Status::Playing
-                                                );
-                                            }
-                                            else
-                                            {
-                                                audio_system.spawn_non_spatial_sound(
-                                                    &self.lost_score_sound,
-                                                    1.0,
-                                                    1.0,
-                                                    false,
-                                                    true,
-                                                    Status::Playing
-                                                ); 
-                                            }
-                                        }
-                                        Team::Blue =>
-                                        {
-                                            audio_system.spawn_non_spatial_sound(
-                                                &self.get_score_sound,
-                                                1.0,
-                                                1.0,
-                                                false,
-                                                true,
-                                                Status::Playing
-                                            );
-                                        }
+                                    if let Some(audio) = audio_system {
+                                        let cue = if self.observer_mode || self.your_team == Team::Blue {
+                                            &self.get_score_sound
+                                        } else {
+                                            &self.lost_score_sound
+                                        };
+                                        audio.spawn_non_spatial_sound(cue, 1.0, 1.0, false, true, Status::Playing);
                                     }
                                 }
                                 self.red_team_score = *new_red_team_score;
@@ -613,102 +559,44 @@ impl Actor for SessionController
                                 {
                                     Team::Red =>
                                     {
-                                        let elem = ui_system.part(HudPart::RedTeamBacklight);
-                                        elem.set_visibility(true);
-                                        
-                                        let elem = ui_system.part(HudPart::RedTeamWinTitle);
-                                        elem.set_visibility(true);
+                                        if let Some(ui_system) = ui_system {
+                                            let elem = ui_system.part(HudPart::RedTeamBacklight);
+                                            elem.set_visibility(true);
+                                            let elem = ui_system.part(HudPart::RedTeamWinTitle);
+                                            elem.set_visibility(true);
+                                        }
 
                                         self.show_red_team_backlight_timer = SHOW_TEAM_WIN_TITLE_TIME;
                                         self.show_red_team_win_title_timer = SHOW_TEAM_WIN_TITLE_TIME;
 
-                                        match self.your_team {
-                                            Team::Red =>
-                                            {
-                                                audio_system.spawn_non_spatial_sound(
-                                                    &self.team_win_sound,
-                                                    1.0,
-                                                    1.0,
-                                                    false,
-                                                    true,
-                                                    Status::Playing
-                                                );  
-                                            }
-                                            Team::Blue =>
-                                            {
-                                                if self.observer_mode
-                                                {
-                                                    audio_system.spawn_non_spatial_sound(
-                                                        &self.team_win_sound,
-                                                        1.0,
-                                                        1.0,
-                                                        false,
-                                                        true,
-                                                        Status::Playing
-                                                    );
-                                                }
-                                                else
-                                                {
-                                                    audio_system.spawn_non_spatial_sound(
-                                                        &self.team_lost_sound,
-                                                        1.0,
-                                                        1.0,
-                                                        false,
-                                                        true,
-                                                        Status::Playing
-                                                    );
-                                                }
-                                            }
+                                        if let Some(audio) = audio_system {
+                                            let cue = if self.observer_mode || self.your_team == Team::Red {
+                                                &self.team_win_sound
+                                            } else {
+                                                &self.team_lost_sound
+                                            };
+                                            audio.spawn_non_spatial_sound(cue, 1.0, 1.0, false, true, Status::Playing);
                                         }
                                     }
                                     Team::Blue =>
                                     {
-                                        let elem = ui_system.part(HudPart::BlueTeamBacklight);
-                                        elem.set_visibility(true);
-                                        
-                                        let elem = ui_system.part(HudPart::BlueTeamWinTitle);
-                                        elem.set_visibility(true);
+                                        if let Some(ui_system) = ui_system {
+                                            let elem = ui_system.part(HudPart::BlueTeamBacklight);
+                                            elem.set_visibility(true);
+                                            let elem = ui_system.part(HudPart::BlueTeamWinTitle);
+                                            elem.set_visibility(true);
+                                        }
 
                                         self.show_blue_team_backlight_timer = SHOW_TEAM_WIN_TITLE_TIME;
                                         self.show_blue_team_win_title_timer = SHOW_TEAM_WIN_TITLE_TIME;
 
-                                        match self.your_team {
-                                            Team::Red =>
-                                            {
-                                                if self.observer_mode
-                                                {
-                                                    audio_system.spawn_non_spatial_sound(
-                                                        &self.team_win_sound,
-                                                        1.0,
-                                                        1.0,
-                                                        false,
-                                                        true,
-                                                        Status::Playing
-                                                    );
-                                                }
-                                                else
-                                                {
-                                                    audio_system.spawn_non_spatial_sound(
-                                                        &self.team_lost_sound,
-                                                        1.0,
-                                                        1.0,
-                                                        false,
-                                                        true,
-                                                        Status::Playing
-                                                    );
-                                                } 
-                                            }
-                                            Team::Blue =>
-                                            {
-                                                audio_system.spawn_non_spatial_sound(
-                                                    &self.team_win_sound,
-                                                    1.0,
-                                                    1.0,
-                                                    false,
-                                                    true,
-                                                    Status::Playing
-                                                );
-                                            }
+                                        if let Some(audio) = audio_system {
+                                            let cue = if self.observer_mode || self.your_team == Team::Blue {
+                                                &self.team_win_sound
+                                            } else {
+                                                &self.team_lost_sound
+                                            };
+                                            audio.spawn_non_spatial_sound(cue, 1.0, 1.0, false, true, Status::Playing);
                                         }
                                     }
                                 }
@@ -740,11 +628,12 @@ impl Actor for SessionController
                                 {
                                     Team::Red =>
                                     {
-                                        let elem = ui_system.part(HudPart::RedTeamBacklight);
-                                        elem.set_visibility(true);
-                                        
-                                        let elem = ui_system.part(HudPart::JoinRedTeamTitle);
-                                        elem.set_visibility(true);
+                                        if let Some(ui_system) = ui_system {
+                                            let elem = ui_system.part(HudPart::RedTeamBacklight);
+                                            elem.set_visibility(true);
+                                            let elem = ui_system.part(HudPart::JoinRedTeamTitle);
+                                            elem.set_visibility(true);
+                                        }
                                         
                                         self.show_red_team_backlight_timer = SHOW_TEAM_JOIN_TITLE_TIME;
                                         self.show_join_red_team_title_timer = SHOW_TEAM_JOIN_TITLE_TIME;
@@ -753,11 +642,12 @@ impl Actor for SessionController
 
                                     Team::Blue =>
                                     {
-                                        let elem = ui_system.part(HudPart::BlueTeamBacklight);
-                                        elem.set_visibility(true);
-                                        
-                                        let elem = ui_system.part(HudPart::JoinBlueTeamTitle);
-                                        elem.set_visibility(true);
+                                        if let Some(ui_system) = ui_system {
+                                            let elem = ui_system.part(HudPart::BlueTeamBacklight);
+                                            elem.set_visibility(true);
+                                            let elem = ui_system.part(HudPart::JoinBlueTeamTitle);
+                                            elem.set_visibility(true);
+                                        }
 
                                         self.show_blue_team_backlight_timer = SHOW_TEAM_JOIN_TITLE_TIME;
                                         self.show_join_blue_team_title_timer = SHOW_TEAM_JOIN_TITLE_TIME;
@@ -797,25 +687,27 @@ impl Actor for SessionController
                                 match team {
                                     Team::Red =>
                                     {
-                                        let elem = ui_system.part(HudPart::RedTeamBacklight);
-                                        elem.set_visibility(true);
-                                        
-                                        let elem = ui_system.part(HudPart::JoinRedTeamTitle);
-                                        elem.set_visibility(true);
+                                        if let Some(ui_system) = ui_system {
+                                            let elem = ui_system.part(HudPart::RedTeamBacklight);
+                                            elem.set_visibility(true);
+                                            let elem = ui_system.part(HudPart::JoinRedTeamTitle);
+                                            elem.set_visibility(true);
+                                        }
 
                                         self.show_red_team_backlight_timer = SHOW_TEAM_JOIN_TITLE_TIME;
                                         self.show_join_red_team_title_timer = SHOW_TEAM_JOIN_TITLE_TIME;
                                     }
                                     Team::Blue =>
                                     {
-                                        let elem = ui_system.part(HudPart::BlueTeamBacklight);
-                                        elem.set_visibility(true);
-                                        
-                                        let elem = ui_system.part(HudPart::JoinBlueTeamTitle);
-                                        elem.set_visibility(true);
+                                        if let Some(ui_system) = ui_system {
+                                            let elem = ui_system.part(HudPart::BlueTeamBacklight);
+                                            elem.set_visibility(true);
+                                            let elem = ui_system.part(HudPart::JoinBlueTeamTitle);
+                                            elem.set_visibility(true);
+                                        }
 
-                                        self.show_red_team_backlight_timer = SHOW_TEAM_JOIN_TITLE_TIME;
-                                        self.show_join_red_team_title_timer = SHOW_TEAM_JOIN_TITLE_TIME;
+                                        self.show_blue_team_backlight_timer = SHOW_TEAM_JOIN_TITLE_TIME;
+                                        self.show_join_blue_team_title_timer = SHOW_TEAM_JOIN_TITLE_TIME;
                                     }
                                 }
                             }
@@ -854,9 +746,10 @@ fn process_ui_animation(
     timer: &mut f32,
     ui_elem_type: &HudPart,
     delta: f32,
-    ui_system: &mut HudView
+    ui_system: &mut Option<HudView>
 )
 {
+    let Some(ui_system) = ui_system else { return };
     if *timer > 0.0
         {
             *timer -= delta;

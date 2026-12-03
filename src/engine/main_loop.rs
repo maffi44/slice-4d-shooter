@@ -54,10 +54,10 @@ impl MainLoop
             let result = loading.receiver.as_ref().unwrap().recv()
                 .expect("ERROR: engine loader disconnected");
             let LoadEvent::Finished(Ok(Some(loaded))) = result else {
-                if let LoadEvent::Finished(Err(error)) = result { panic!("Engine loading failed: {error}"); }
-                panic!("Headless engine loading did not complete");
+                if let LoadEvent::Finished(Err(error)) = result { return Err(error); }
+                return Err("Headless engine loading did not complete".into());
             };
-            let mut engine = Engine::new(loaded, None);
+            let mut engine = Engine::new(loaded, None).map_err(|error| error.to_string())?;
             drop(loading);
             while !engine.quit_requested()
             {
@@ -132,7 +132,15 @@ impl MainLoop
                     match result
                     {
                         Ok(Some(loaded)) if !self.closing => {
-                            let mut engine = Engine::new(loaded, self.window.clone());
+                            let mut engine = match Engine::new(loaded, self.window.clone()) {
+                                Ok(engine) => engine,
+                                Err(error) => {
+                                    self.failure = Some(error.to_string());
+                                    self.state = State::Stopped;
+                                    event_loop.exit();
+                                    return;
+                                }
+                            };
                             // The window may have been resized/minimized during loading.
                             engine.on_window_resized(self.window.as_ref().unwrap().inner_size());
                             event_loop.set_control_flow(ControlFlow::WaitUntil(

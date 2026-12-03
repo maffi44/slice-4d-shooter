@@ -40,19 +40,19 @@ These principles come from the [refactoring context](issues/programming/engine-r
 | Location | Responsibility |
 |---|---|
 | `src/engine.rs`, `src/engine/` | Engine, main loop, Transform |
-| `src/engine/shared_systems/` | Shared input, audio, settings, timing, transport, resource loading, GPU/render scheduler |
-| `src/engine/world.rs`, `src/engine/world/` | Per-world actors, messenger, physics, time, descriptor, effects, renderer and UI |
+| `src/engine/shared_systems/` | Shared input, audio device, settings, timing, transport, resource loading, GPU/render scheduler |
+| `src/engine/world.rs`, `src/engine/world/` | Per-world actors, messenger, physics, time, descriptor, effects, optional graphics (renderer and UI), Direct audio |
 | `src/actor/` | Game actors and devices; player gameplay constants in `main_player/constants.rs` |
 | `net_protocol/` | Shared wire types and byte encoding/decoding for gameplay and matchmaking |
 | `game_server/` | Game server (currently relays client-authoritative gameplay) and Matchbox signaling |
 | `matchmaking_server/` | Matchmaking server and game server process management |
-| `vendor/fyrox-ui/` | Fyrox UI 1.0.1 with a headless widget update path. See its NOTICE and the Fyrox UI task before updating. |
+| `vendor/fyrox-ui/` | Fyrox UI 1.0.1 with local graphical input, layout, text and redraw fixes. See its NOTICE and the Fyrox UI task before updating. |
 | `matchbox_signaling_modified/` | Modified third-party crate; avoid unrelated edits |
 | `src/assets/`, `media/`, `dll/` | Maps/embedded assets, branding, WinSparkle |
 
 Document module-placement exceptions both at the module declaration and here.
 
-Read [Engine architecture](docs/engine-architecture.md) for execution order, ownership, actor extension steps, map lookup, rendering and networking. `engine::load(level, backend, headless)` returns an `EngineLoader`, passed to `MainLoop::run`; `Engine::new` consumes completed loading data. Startup state belongs to the loader, not Engine (see [startup context](issues/programming/nonblocking-engine-startup/)). Worlds own simulations, actors may own nested worlds, shared systems live once per app. Actors message other actors through `Messenger` and access shared systems directly. Messages and commands are delivered in one FIFO sending order; state updates do not commute, so preserve that order: [message ordering](issues/programming/message-ordering/).
+Read [Engine architecture](docs/engine-architecture.md) for execution order, ownership, actor extension steps, map lookup, rendering and networking. `engine::load(level, backend, headless)` returns an `EngineLoader`, passed to `MainLoop::run`; `Engine::new` consumes completed loading data. Startup state belongs to the loader, not Engine (see [startup context](issues/programming/nonblocking-engine-startup/)). A ready descriptor constructs independent instances through `construct_world(WorldConfig { graphics, audio }, shared)`. Actors may own nested worlds. Each world selects its own graphics and Direct audio. Shared host systems live once per app. Actors message other actors through `Messenger` and access shared systems directly. Messages and commands are delivered in one FIFO sending order; state updates do not commute, so preserve that order: [message ordering](issues/programming/message-ordering/).
 
 ## Build and run
 
@@ -72,7 +72,7 @@ cargo run --release --bin game-client-without-autoupdate -- --headless
 - CLI: `-b/--backend vulkan|dx12|metal`, `-l/--level <name>`, `--headless`, `-v/--version`; default map `capture_the_flag_map`. Cargo features and instance selection enable Vulkan, DX12 and Metal. See [OpenGL removal](issues/programming/opengl-context-contention/) and [native dependency cleanup](issues/programming/dependency-and-build-cleanup/). Headless has no window, GPU, rendering or sound device. First graphical launch compiles shaders and can be slow.
 - Windows branch of `build.rs` embeds the icon and copies `WinSparkle.dll` next to the exe. Wasm support was removed in `f3e2128`. The [dependency cleanup](issues/programming/dependency-and-build-cleanup/) removed direct browser dependencies from the native client.
 - CTF hotkeys: `Esc` exits, `Enter` or left click captures the cursor, `i`/`O` render scale, `P` shadows, `G` online (HUD still says P), `J`/`K` sensitivity, `N`/`M` volume. User preferences load next to the exe first, then platform config (`~/.config/slice4d/user_settings.json` on Linux); connection settings are embedded, overridable next to the exe.
-- Automated tests cover shared protocol wire compatibility, vendored Matchbox (requires local sockets), client settings-write ordering/shutdown, resource retention, shared map requests, independent actor construction and map load failure. They do not verify gameplay; the servers have no unit tests. No standalone test-suite or performance-instrumentation task was requested in the 2026-11-16 review response.
+- Automated tests cover shared protocol wire compatibility, vendored Matchbox (requires local sockets), client settings-write ordering/shutdown, resource retention, shared map requests, independent actor construction and map load failure. Targeted regressions exercise CTF scanner contacts and messages, silent weapon actions, Direct mix isolation and graphical HUDs. The ignored Vulkan offscreen test compares actual output pixels. No standalone test-suite or performance-instrumentation task was requested in the 2026-11-16 review response.
 
 Known limitations: [allocator](issues/programming/global-allocator/) documents blink-alloc direct-mode realloc problems (client excludes debug, server excludes tests); [tick scheduling](issues/programming/engine-tick-rate/) documents accumulated wake-up lateness. Consult these before diagnosing related failures.
 
@@ -84,7 +84,7 @@ Known limitations: [allocator](issues/programming/global-allocator/) documents b
 
 Start with [open tasks](issues/open-tasks.md), then read the relevant main task; [issues/README.md](issues/README.md) holds the shared rules and review dispositions. Read [closed tasks](issues/closed-tasks.md) only when history is needed. Issues cover all project areas, under `issues/<area>/<stable-slug>/`. Programming is one area; add others when needed.
 
-Track a change that contributes to a broader task’s completion criteria as a step within that task. Keep unrelated large work in separate issues.
+Track a change that contributes to a broader task’s completion criteria as a step within that task. A separately reviewable stage can have its own task directory directly inside the parent. Give each subtask its own card and index entries, link back to its parent and record which child outcomes the parent awaits. Keep unrelated large work in separate issues.
 
 Each task has a concise main file containing the problem, current decisions, scope, status, priority, open choices and completion criteria. Put extended rationale, discussion, rejected variants, experiments and implementation history in a sibling `-context.md` file when needed. Do not create empty context files merely for symmetry. Read the relevant context when investigating why a choice was made, changing it or needing details; do not load every historical discussion for every task.
 

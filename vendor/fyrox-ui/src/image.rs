@@ -239,9 +239,8 @@ impl Control for Image {
         size
     }
 
-    fn update(&mut self, _: f32, ui: &mut UserInterface) {
-        if !ui.headless
-            && self.is_globally_visible()
+    fn update(&mut self, _: f32, _: &mut UserInterface) {
+        if self.is_globally_visible()
             && *self.sync_with_texture_size
             && self.texture_extent() != self.measured_texture_size.get()
         {
@@ -426,7 +425,7 @@ impl ImageBuilder {
             self.widget_builder.background = Some(Brush::Solid(Color::WHITE).into())
         }
 
-        if self.sync_with_texture_size && ctx.has_presentation() {
+        if self.sync_with_texture_size {
             self.widget_builder = self.widget_builder.with_need_update(true);
         }
         Image {

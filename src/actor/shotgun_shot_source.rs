@@ -1,7 +1,7 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
-use crate::engine::shared_systems::audio::AudioSystem;
+use crate::engine::world::audio::WorldAudio;
 use fyrox_sound::buffer::SoundBufferResource;
 use crate::engine::world::WorldContext;
 use crate::engine::shared_systems::EngineSharedSystems;
@@ -40,8 +40,8 @@ pub struct ShotgunShotSource
 impl ShotgunShotSource
 {
     pub fn new(
-        shot_sound: &Option<SoundBufferResource>,
-        impact_sound: &Option<SoundBufferResource>,
+        shot_sound: &SoundBufferResource,
+        impact_sound: &SoundBufferResource,
         real_start_position: Vec4,
         visible_start_position: Vec4,
         direction: Vec4,
@@ -53,34 +53,38 @@ impl ShotgunShotSource
         it_is_for_2d_3d_example: bool,
         messenger: &mut Messenger,
         physic_system: &PhysicsSystem,
-        audio_system: &mut AudioSystem,
+        audio_system: Option<&WorldAudio>,
     ) -> Self
     {
         if is_replicated
         {
-            audio_system.spawn_spatial_sound(
-                shot_sound,
-                0.25,
-                1.0,
-                false,
-                true,
-                fyrox_sound::source::Status::Playing,
-                visible_start_position,
-                1.0,
-                1.0,
-                50.0
-            );
+            if let Some(audio) = audio_system {
+                audio.spawn_spatial_sound(
+                    shot_sound,
+                    0.25,
+                    1.0,
+                    false,
+                    true,
+                    fyrox_sound::source::Status::Playing,
+                    visible_start_position,
+                    1.0,
+                    1.0,
+                    50.0
+                );
+            }
         }
         else
         {
-            audio_system.spawn_non_spatial_sound(
-                shot_sound,
-                0.36,
-                1.0,
-                false,
-                true,
-                fyrox_sound::source::Status::Playing,
-            );
+            if let Some(audio) = audio_system {
+                audio.spawn_non_spatial_sound(
+                    shot_sound,
+                    0.36,
+                    1.0,
+                    false,
+                    true,
+                    fyrox_sound::source::Status::Playing,
+                );
+            }
         }
 
 

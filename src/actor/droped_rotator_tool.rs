@@ -31,7 +31,7 @@ pub enum DropedRotatorToolMessage
 
 pub struct DropedRotatorTool
 {
-    get_score_sound: Option<SoundBufferResource>,
+    get_score_sound: SoundBufferResource,
 
 
     transform: Transform,
@@ -99,7 +99,7 @@ impl DropedRotatorTool
 
 
         DropedRotatorTool {
-            get_score_sound: resources.load_media(
+            get_score_sound: resources.load(
                 crate::embedded_asset!("sounds/get_score.wav"), Retention::Session,
             ),
 
@@ -183,10 +183,10 @@ impl Actor for DropedRotatorTool
         &mut self,
         message: &Message,
         world: &mut WorldContext,
-        shared: &mut EngineSharedSystems,
+        _shared: &mut EngineSharedSystems,
     ) {
         let messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
+        let audio_system = world.audio.as_deref();
 
         
         let _from = message.from;
@@ -202,18 +202,20 @@ impl Actor for DropedRotatorTool
                         {
                             DropedRotatorToolMessage::DropedRotatorToolCapturedByPlayer =>
                             {
-                                audio_system.spawn_spatial_sound(
-                                    &self.get_score_sound,
-                                    1.0,
-                                    1.0,
-                                    false,
-                                    true,
-                                    Status::Playing,
-                                    self.transform.get_position(),
-                                    1.0,
-                                    1.0,
-                                    15.0
-                                );
+                                if let Some(audio) = audio_system {
+                                    audio.spawn_spatial_sound(
+                                        &self.get_score_sound,
+                                        1.0,
+                                        1.0,
+                                        false,
+                                        true,
+                                        Status::Playing,
+                                        self.transform.get_position(),
+                                        1.0,
+                                        1.0,
+                                        15.0
+                                    );
+                                }
 
                                 messenger.send_command(
                                     Command {

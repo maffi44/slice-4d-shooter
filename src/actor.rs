@@ -71,8 +71,8 @@ use self::{
 
 pub type ActorID = u128;
 
-/// An actor of a World. Every callback gets the actor's own world (`WorldContext`: messenger,
-/// physics, world time) and the Engine Shared Systems (input, audio, UI, net, settings, GPU, ...).
+/// Each callback receives the actor's world (messenger, physics, time, optional graphics and
+/// audio) and shared host systems such as resources, input, network and settings.
 pub trait Actor {
 
     fn get_actor_as_controlled(&self) -> Option<&dyn ControlledActor>

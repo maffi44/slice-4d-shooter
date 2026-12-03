@@ -10,15 +10,14 @@ use crate::actor::hud::{HudPart, HudView};
 
 
 
-use crate::engine::shared_systems::audio::AudioSystem;
+use crate::engine::world::audio::WorldAudio;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
 use fyrox_sound::buffer::SoundBufferResource;
 use crate::actor::session_controller::send_to_session_controller;
 use crate::actor::session_controller::SessionControllerMessage;
 use crate::engine::shared_systems::net::Reliability;
 
-use fyrox_core::pool::Handle;
-use fyrox_sound::source::SoundSource;
+use crate::engine::world::audio::SoundHandle;
 use glam::{Vec3, Vec4};
 
 use crate::{
@@ -53,14 +52,14 @@ use net_protocol::gameplay::{
 };
 
 pub struct ObstaclesGun {
-    holegun_charging_sound: Option<SoundBufferResource>,
-    obstacle_gun_shot_sound: Option<SoundBufferResource>,
+    holegun_charging_sound: SoundBufferResource,
+    obstacle_gun_shot_sound: SoundBufferResource,
 
     shooted_on_this_charge: bool,
     is_charging: bool,
     // color: Vec3,
     shooted_from_pivot_point_dir: Vec4,
-    charging_sound: Option<Option<Handle<SoundSource>>>,
+    charging_sound: Option<SoundHandle>,
 
     energy: f32,
     current_shot_charging_energy: f32,
@@ -104,10 +103,10 @@ impl ObstaclesGun {
         energy_gun_restoring_speed *= 0.65;
 
         ObstaclesGun {
-            holegun_charging_sound: resources.load_media(
+            holegun_charging_sound: resources.load(
                 crate::embedded_asset!("sounds/holegun_charging.wav"), Retention::Session,
             ),
-            obstacle_gun_shot_sound: resources.load_media(
+            obstacle_gun_shot_sound: resources.load(
                 crate::embedded_asset!("sounds/obstacle_gun_shot.wav"), Retention::Session,
             ),
 
@@ -134,7 +133,7 @@ impl ObstaclesGun {
         player_id: ActorID,
         player: &mut PlayerInnerState,
         physic_system: &PhysicsSystem,
-        audio_system: &mut AudioSystem,
+        audio_system: Option<&WorldAudio>,
         messenger: &mut Messenger,
         _screen_effects: &mut PlayerScreenEffects,
         charging_energy: f32,
@@ -142,9 +141,11 @@ impl ObstaclesGun {
     ) {
         player.crosshair_target_size += 1.0;
 
-        audio_system.remove_sound(
-            self.charging_sound.take().expect("Holegun haven't charging sound on shoot")
-        );
+        if let Some(audio) = audio_system {
+            audio.remove_sound(
+                self.charging_sound.take()
+            );
+        }
 
         let volume_area = self
             .visual_element
@@ -153,14 +154,16 @@ impl ObstaclesGun {
             .expect("Hole gun have not bolume areas in visual element")
             .pop().expect("Hole Gun doesn't have volume area on shoot");
 
-        audio_system.spawn_non_spatial_sound(
-            &self.obstacle_gun_shot_sound,
-            (charging_energy*2.9/ (MAX_CHARGING_TIME*1.0)).powf(0.7).clamp(0.2, 1.94), 
-            ((MAX_CHARGING_TIME*0.1+1.15) - charging_energy*0.5*0.15).clamp(1.0, 100.0) as f64,
-            false,
-            true,
-            fyrox_sound::source::Status::Playing,
-        );
+        if let Some(audio) = audio_system {
+            audio.spawn_non_spatial_sound(
+                &self.obstacle_gun_shot_sound,
+                (charging_energy*2.9/ (MAX_CHARGING_TIME*1.0)).powf(0.7).clamp(0.2, 1.94),
+                ((MAX_CHARGING_TIME*0.1+1.15) - charging_energy*0.5*0.15).clamp(1.0, 100.0) as f64,
+                false,
+                true,
+                fyrox_sound::source::Status::Playing,
+            );
+        }
 
         let from = player.get_eyes_position();
                 
@@ -286,8 +289,8 @@ impl Device for ObstaclesGun {
             _player: &mut PlayerInnerState,
             _input: &ActionsFrameState,
             _physic_system: &PhysicsSystem,
-            _audio_system: &mut AudioSystem,
-            _ui_system: &mut HudView,
+            _audio_system: Option<&WorldAudio>,
+            _ui_system: &mut Option<HudView>,
             _messenger: &mut Messenger,
             _delta: f32,
         ) {
@@ -301,8 +304,8 @@ impl Device for ObstaclesGun {
         screen_effects: &mut PlayerScreenEffects,
         input: &ActionsFrameState,
         physic_system: &PhysicsSystem,
-        audio_system: &mut AudioSystem,
-        ui_system: &mut HudView,
+        audio_system: Option<&WorldAudio>,
+        ui_system: &mut Option<HudView>,
         messenger: &mut Messenger,
         delta: f32,
     )
@@ -326,7 +329,7 @@ impl Device for ObstaclesGun {
                     
                     // start charging
 
-                    self.charging_sound = Some(audio_system.spawn_non_spatial_sound(
+                    self.charging_sound = audio_system.and_then(|audio| audio.spawn_non_spatial_sound(
                         &self.holegun_charging_sound,
                         0.38,
                         1.2,
@@ -458,9 +461,11 @@ impl Device for ObstaclesGun {
                     
                 } else {
 
-                    audio_system.remove_sound(
-                        self.charging_sound.take().expect("Holegun haven't charging sound on shoot")
-                    );
+                    if let Some(audio) = audio_system {
+                        audio.remove_sound(
+                            self.charging_sound.take()
+                        );
+                    }
             
                     let _volume_area = self
                         .visual_element
@@ -482,12 +487,14 @@ impl Device for ObstaclesGun {
             self.energy = self.energy.clamp(0.0, MAX_ENERGY);
         }
 
-        let bar = match player.team {
-            Team::Red => ui_system.part(HudPart::ObstacleGunBarRed),
-            Team::Blue => ui_system.part(HudPart::ObstacleGunBarBlue),
-        };
+        if let Some(ui_system) = ui_system {
+            let bar = match player.team {
+                Team::Red => ui_system.part(HudPart::ObstacleGunBarRed),
+                Team::Blue => ui_system.part(HudPart::ObstacleGunBarBlue),
+            };
 
-        bar.set_bar_value(self.energy / MAX_ENERGY);
+            bar.set_bar_value(self.energy / MAX_ENERGY);
+        }
     }
 
     fn process_while_deactive(
@@ -496,8 +503,8 @@ impl Device for ObstaclesGun {
             _player: &mut PlayerInnerState,
             _input: &ActionsFrameState,
             _physic_system: &PhysicsSystem,
-            _audio_system: &mut AudioSystem,
-            _ui_system: &mut HudView,
+            _audio_system: Option<&WorldAudio>,
+            _ui_system: &mut Option<HudView>,
             _messenger: &mut Messenger,
             delta: f32,
         ) {
@@ -512,8 +519,8 @@ impl Device for ObstaclesGun {
         player_id: ActorID,
         player: &mut PlayerInnerState,
         physic_system: &PhysicsSystem,
-        audio_system: &mut AudioSystem,
-        ui_system: &mut HudView,
+        audio_system: Option<&WorldAudio>,
+        ui_system: &mut Option<HudView>,
         messenger: &mut Messenger,
         screen_effects: &mut PlayerScreenEffects,
     ) {
@@ -553,6 +560,7 @@ impl Device for ObstaclesGun {
             .clear();
 
 
+        let Some(ui_system) = ui_system else { return };
         let bar = ui_system.part(HudPart::ObstacleGunBarRed);
 
         bar.set_visibility(false);
@@ -571,10 +579,11 @@ impl Device for ObstaclesGun {
         _player_id: ActorID,
         player: &mut PlayerInnerState,
         _physic_system: &PhysicsSystem,
-        _audio_system: &mut AudioSystem,
-        ui_system: &mut HudView,
+        _audio_system: Option<&WorldAudio>,
+        ui_system: &mut Option<HudView>,
         _messenger: &mut Messenger,
     ) {
+        let Some(ui_system) = ui_system else { return };
         let img = ui_system.part(HudPart::ObstacleGunImage);
 
         img.set_visibility(true);

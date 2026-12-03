@@ -2,7 +2,7 @@
 // Copyright (C) 2023-2026  Timofei Molokov
 
 use crate::actor::hud::{HudPart};
-use crate::engine::shared_systems::audio::AudioSystem;
+use crate::engine::world::audio::WorldAudio;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
 use fyrox_sound::buffer::SoundBufferResource;
 use crate::actor::main_player::constants::*;
@@ -60,10 +60,10 @@ use super::{
 
 pub struct PlayerFor2d3dExample {
     hud: crate::actor::hud::ActorHud,
-    rotating_sound: Option<SoundBufferResource>,
-    shifting_sound: Option<SoundBufferResource>,
-    player_get_scanned_sound: Option<SoundBufferResource>,
-    player_respawned_sound: Option<SoundBufferResource>,
+    rotating_sound: SoundBufferResource,
+    shifting_sound: SoundBufferResource,
+    player_get_scanned_sound: SoundBufferResource,
+    player_respawned_sound: SoundBufferResource,
 
 
     id: Option<ActorID>,
@@ -108,24 +108,26 @@ pub struct PlayerFor2d3dExample {
 impl Actor for PlayerFor2d3dExample {
     fn on_added_to_world(&mut self, world: &mut WorldContext, shared: &mut EngineSharedSystems) {
         self.hud.attach_player(self.get_id().expect("registered player"), world);
-        self.w_scanner.attach_displays(&self.hud,world,shared);
-        self.inner_state.rotating_around_w_sound_handle = shared.audio.spawn_non_spatial_sound(
+        if let Some(graphics) = world.graphics.as_deref_mut() {
+            self.w_scanner.attach_displays(&self.hud, graphics, &mut shared.resources);
+        }
+        self.inner_state.rotating_around_w_sound_handle = world.audio.as_deref().and_then(|audio| audio.spawn_non_spatial_sound(
             &self.rotating_sound,
             0.0,
             1.0,
             true,
             false,
             fyrox_sound::source::Status::Playing
-        );
+        ));
 
-        self.inner_state.shifting_along_w_sound_handle = shared.audio.spawn_non_spatial_sound(
+        self.inner_state.shifting_along_w_sound_handle = world.audio.as_deref().and_then(|audio| audio.spawn_non_spatial_sound(
             &self.shifting_sound,
             0.0,
             1.0,
             true,
             false,
             fyrox_sound::source::Status::Playing
-        );
+        ));
     }
 
 
@@ -143,11 +145,11 @@ impl Actor for PlayerFor2d3dExample {
         world: &mut WorldContext,
         shared: &mut EngineSharedSystems,
     ) {
-        if self.hud.handle_message(&message.message, world.ui.widgets()) { return; }
+        if world.graphics.as_deref_mut().is_some_and(|graphics| self.hud.handle_message(&message.message, graphics.ui.widgets())) { return; }
         let physic_system = world.physics;
         let messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
-        let ui_system = &mut self.hud.view(world.ui.widgets());
+        let audio_system = world.audio.as_deref();
+        let ui_system = &mut self.hud.world_view(world.graphics.as_deref_mut());
         let _time_system = &shared.time;
 
         let from = message.from;
@@ -223,14 +225,16 @@ impl Actor for PlayerFor2d3dExample {
 
                             PlayerMessage::YouWasScanned =>
                             {
-                                audio_system.spawn_non_spatial_sound(
-                                    &self.player_get_scanned_sound,
-                                    0.45,
-                                    0.8,
-                                    false,
-                                    true,
-                                    Status::Playing,
-                                );
+                                if let Some(audio) = audio_system {
+                                    audio.spawn_non_spatial_sound(
+                                        &self.player_get_scanned_sound,
+                                        0.45,
+                                        0.8,
+                                        false,
+                                        true,
+                                        Status::Playing,
+                                    );
+                                }
                             }
 
                             PlayerMessage::DataForProjection(
@@ -487,13 +491,17 @@ impl Actor for PlayerFor2d3dExample {
                                 match self.inner_state.team {
                                     Team::Red =>
                                     {
-                                        let ui_elem = ui_system.part(HudPart::BlueFlagBacklight);
-                                        ui_elem.set_visibility(true);
+                                        if let Some(ui_system) = ui_system {
+                                            let ui_elem = ui_system.part(HudPart::BlueFlagBacklight);
+                                            ui_elem.set_visibility(true);
+                                        }
                                     }
                                     Team::Blue =>
                                     {
-                                        let ui_elem = ui_system.part(HudPart::RedFlagBacklight);
-                                        ui_elem.set_visibility(true);
+                                        if let Some(ui_system) = ui_system {
+                                            let ui_elem = ui_system.part(HudPart::RedFlagBacklight);
+                                            ui_elem.set_visibility(true);
+                                        }
                                     }
                                 }
 
@@ -730,8 +738,8 @@ impl Actor for PlayerFor2d3dExample {
         let delta = world.time.delta();
         let physic_system = world.physics;
         let messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
-        let ui_system = &mut self.hud.view(world.ui.widgets());
+        let audio_system = world.audio.as_deref();
+        let ui_system = &mut self.hud.world_view(world.graphics.as_deref_mut());
         let _time_system = &shared.time;
 
 
@@ -1162,7 +1170,7 @@ fn process_player_for_example_movement_input(
     current_w_position_target: f32,
     model_has_left_orientation: &mut bool,
     screen_effects: &mut PlayerScreenEffects,
-    audio_system: &mut AudioSystem,
+    audio_system: Option<&WorldAudio>,
     delta: f32,
 )
 {
@@ -1302,16 +1310,16 @@ impl PlayerFor2d3dExample {
 
         PlayerFor2d3dExample {
             hud: crate::actor::hud::ActorHud::example(resources),
-            rotating_sound: resources.load_media(
+            rotating_sound: resources.load(
                 crate::embedded_asset!("sounds/rotating_around_w.wav"), Retention::Session,
             ),
-            shifting_sound: resources.load_media(
+            shifting_sound: resources.load(
                 crate::embedded_asset!("sounds/shifting_along_w.wav"), Retention::Session,
             ),
-            player_get_scanned_sound: resources.load_media(
+            player_get_scanned_sound: resources.load(
                 crate::embedded_asset!("sounds/player_get_scanned.wav"), Retention::Session,
             ),
-            player_respawned_sound: resources.load_media(
+            player_respawned_sound: resources.load(
                 crate::embedded_asset!("sounds/player_respawned.wav"), Retention::Session,
             ),
 
@@ -1514,12 +1522,12 @@ impl ControlledActor for PlayerFor2d3dExample
     fn spawn(
         &mut self,
         world: &mut WorldContext,
-        shared: &mut EngineSharedSystems,
+        _shared: &mut EngineSharedSystems,
     ) {
         let physics_system = world.physics;
         let messenger = &mut *world.messenger;
-        let ui_system = &mut self.hud.view(world.ui.widgets());
-        let audio_system = &mut shared.audio;
+        let ui_system = &mut self.hud.world_view(world.graphics.as_deref_mut());
+        let audio_system = world.audio.as_deref();
 
         let spawns: &Vec<Vec4>;
 
@@ -1594,26 +1602,30 @@ impl ControlledActor for PlayerFor2d3dExample
 
         self.inner_state.restore_w_shift_and_rotate_values();
 
-        audio_system.spawn_non_spatial_sound(
-            &self.player_respawned_sound,
-            1.0,
-            1.0,
-            false,
-            true,
-            fyrox_sound::source::Status::Playing,
-        );
+        if let Some(audio) = audio_system {
+            audio.spawn_non_spatial_sound(
+                &self.player_respawned_sound,
+                1.0,
+                1.0,
+                false,
+                true,
+                fyrox_sound::source::Status::Playing,
+            );
+        }
 
-        let health_bar = match self.inner_state.team {
-            Team::Red => ui_system.part(HudPart::HeathBarRed),
-            Team::Blue => ui_system.part(HudPart::HeathBarBlue),
-        };
+        if let Some(ui_system) = ui_system {
+            let health_bar = match self.inner_state.team {
+                Team::Red => ui_system.part(HudPart::HeathBarRed),
+                Team::Blue => ui_system.part(HudPart::HeathBarBlue),
+            };
 
-        let bar_value = {
-            (self.inner_state.hp as f32 / PLAYER_MAX_HP as f32)
-                .clamp(0.0, 1.0)
-        };
+            let bar_value = {
+                (self.inner_state.hp as f32 / PLAYER_MAX_HP as f32)
+                    .clamp(0.0, 1.0)
+            };
 
-        health_bar.set_bar_value(bar_value);
+            health_bar.set_bar_value(bar_value);
+        }
 
         let my_id = self.get_id().expect("Player have not ActorID");
 

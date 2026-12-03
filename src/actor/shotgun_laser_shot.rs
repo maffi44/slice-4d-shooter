@@ -41,7 +41,7 @@ use super::{
 
 pub struct ShotgunLaserShot
 {
-    impact_sound: Option<SoundBufferResource>,
+    impact_sound: SoundBufferResource,
 
     transform: Transform,
     id: Option<ActorID>,
@@ -74,7 +74,7 @@ pub struct ShotgunLaserShot
 impl ShotgunLaserShot
 {
     pub fn new(
-        impact_sound: Option<SoundBufferResource>,
+        impact_sound: SoundBufferResource,
         real_start_position: Vec4,
         visible_start_position: Vec4,
         possible_destination: Vec4,
@@ -233,12 +233,12 @@ impl Actor for ShotgunLaserShot
     fn tick(
         &mut self,
         world: &mut WorldContext,
-        shared: &mut EngineSharedSystems,
+        _shared: &mut EngineSharedSystems,
     ) {
         let delta = world.time.delta();
         let physic_system = world.physics;
         let messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
+        let audio_system = world.audio.as_deref();
 
         if self.static_objects.len() == 0 &&
             self.volume_areas.len() == 0 &&
@@ -364,18 +364,20 @@ impl Actor for ShotgunLaserShot
                 {
                     if !self.is_replicated
                     {
-                        audio_system.spawn_spatial_sound(
-                            &self.impact_sound,
-                            0.1,
-                            1.0,
-                            false,
-                            true,
-                            fyrox_sound::source::Status::Playing,
-                            hit.hit_point,
-                            1.0,
-                            1.0,
-                            50.0
-                        );
+                        if let Some(audio) = audio_system {
+                            audio.spawn_spatial_sound(
+                                &self.impact_sound,
+                                0.1,
+                                1.0,
+                                false,
+                                true,
+                                fyrox_sound::source::Status::Playing,
+                                hit.hit_point,
+                                1.0,
+                                1.0,
+                                50.0
+                            );
+                        }
 
                         messenger.send_direct_message(
                             hited_id,

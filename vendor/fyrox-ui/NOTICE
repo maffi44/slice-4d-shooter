@@ -4,18 +4,16 @@ Upstream revision: 9e9e2d7032358352e2f8ea4a0f38b5062589fa62 (fyrox-ui).
 License: MIT, reproduced in LICENSE. The four bundled Lato font faces are
 licensed under the SIL Open Font License 1.1, reproduced in Lato-OFL.txt.
 
-Slice local changes in src/{lib,build,draw,image,formatted_text,text_box,widget}.rs and src/font/mod.rs:
-- Construct and update a native widget tree without layout, drawing, clipboard
-  or default font decoding when the world has no presentation.
-- Expose optional measured bounds and collect graphical OnChanges draw data on
-  invalidation, including inherited opacity and enabled state. The caller clears need_render after publishing a complete packet.
-- Avoid eager initialization of the default font when a font is already set.
-- Track text editing ranges and Unicode caret indices without glyph metrics.
-- Expose keyboard focus, notify popups about background presses, and release
-  transient input state and the drag preview subtree when the host loses focus.
-- Measure native images from their actual aspect ratio and invalidate layout on
-  texture replacement or resize. Image draw commands identify the measured
-  extent so a consumer can retain a compatible render target across a resize.
+Slice local changes to the published graphical interface:
+- lib.rs and widget.rs invalidate OnChanges draw data for inherited opacity
+  and enabled state. The game clears need_render after publishing its HUD packet.
+- lib.rs exposes keyboard focus and handles background presses and focus loss
+  for window input routing, popup dismissal and drag-preview cleanup.
+- image.rs measures native images from their aspect ratio and invalidates
+  layout on texture replacement or resize. draw.rs carries the measured extent
+  in image commands so the renderer can keep the matching child-world output.
+- formatted_text.rs and text_box.rs preserve character indices across line
+  breaks, Unicode edits and selection replacement, including an empty layout.
 
 Integration and regression tests live in the game crate. See
 issues/programming/fyrox-ui/ when updating the upstream version.

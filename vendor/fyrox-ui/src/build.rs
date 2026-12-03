@@ -116,9 +116,6 @@ impl<'a> From<&'a mut UserInterface> for BuildContext<'a> {
 }
 
 impl BuildContext<'_> {
-    /// Whether this interface measures and draws its widgets.
-    pub fn has_presentation(&self) -> bool { !self.ui.headless }
-
     /// Returns default font instance used by the UI.
     pub fn default_font(&self) -> FontResource {
         self.ui.default_font.clone()

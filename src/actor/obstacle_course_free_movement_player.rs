@@ -2,7 +2,7 @@
 // Copyright (C) 2023-2026  Timofei Molokov
 
 use crate::actor::hud::{HudPart, HudView};
-use crate::engine::shared_systems::audio::AudioSystem;
+use crate::engine::world::audio::WorldAudio;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
 use fyrox_sound::buffer::SoundBufferResource;
 use crate::actor::main_player::constants::*;
@@ -45,7 +45,7 @@ use crate::engine::world::render::{DynamicTexture, DynamicTextureType};
 pub struct ObstacleCourseFreeMovementPlayer {
     hud: crate::actor::hud::ActorHud,
     minimap: Option<DynamicTexture>,
-    player_respawned_sound: Option<SoundBufferResource>,
+    player_respawned_sound: SoundBufferResource,
 
 
     id: Option<ActorID>,
@@ -142,13 +142,13 @@ impl Actor for ObstacleCourseFreeMovementPlayer {
         &mut self,
         message: &Message,
         world: &mut WorldContext,
-        shared: &mut EngineSharedSystems,
+        _shared: &mut EngineSharedSystems,
     ) {
-        if self.hud.handle_message(&message.message, world.ui.widgets()) { return; }
+        if world.graphics.as_deref_mut().is_some_and(|graphics| self.hud.handle_message(&message.message, graphics.ui.widgets())) { return; }
         let physic_system = world.physics;
         let messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
-        let ui_system = &mut self.hud.view(world.ui.widgets());
+        let audio_system = world.audio.as_deref();
+        let ui_system = &mut self.hud.world_view(world.graphics.as_deref_mut());
 
         let from = message.from;
 
@@ -472,8 +472,8 @@ impl Actor for ObstacleCourseFreeMovementPlayer {
         let delta = world.time.delta();
         let physic_system = world.physics;
         let messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
-        let ui_system = &mut self.hud.view(world.ui.widgets());
+        let audio_system = world.audio.as_deref();
+        let ui_system = &mut self.hud.world_view(world.graphics.as_deref_mut());
         let _time_system = &shared.time;
 
 
@@ -487,7 +487,9 @@ impl Actor for ObstacleCourseFreeMovementPlayer {
             will_jump: false,
         };
 
-        ui_system.part(HudPart::WAimFrame).set_visibility(false);
+        if let Some(ui_system) = ui_system {
+            ui_system.part(HudPart::WAimFrame).set_visibility(false);
+        }
 
         let my_id = self.get_id().expect("Player have not ActorID");
         
@@ -672,13 +674,15 @@ impl Actor for ObstacleCourseFreeMovementPlayer {
         shared: &mut EngineSharedSystems,
     ) {
         self.hud.attach_player(self.get_id().expect("registered player"), world);
-        let minimap = world.create_dynamic_texture(&mut shared.resources, DynamicTextureType::XwzMinimap, glam::UVec2::splat(512));
-        self.hud.view(world.ui.widgets()).part(HudPart::XwzMinimap).set_image(minimap.image());
-        self.minimap = Some(minimap);
+        if let Some(graphics) = world.graphics.as_deref_mut() {
+            let minimap = graphics.render.create_dynamic_texture(&mut shared.resources, DynamicTextureType::XwzMinimap, glam::UVec2::splat(512));
+            self.hud.view(graphics.ui.widgets()).part(HudPart::XwzMinimap).set_image(minimap.image());
+            self.minimap = Some(minimap);
+        }
         let physic_system = world.physics;
         let messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
-        let ui_system = &mut self.hud.view(world.ui.widgets());
+        let audio_system = world.audio.as_deref();
+        let ui_system = &mut self.hud.world_view(world.graphics.as_deref_mut());
 
         self.respawn(physic_system, ui_system, audio_system, messenger);
     }
@@ -795,7 +799,7 @@ impl ObstacleCourseFreeMovementPlayer {
         ObstacleCourseFreeMovementPlayer {
             hud: crate::actor::hud::ActorHud::obstacle(resources),
             minimap: None,
-            player_respawned_sound: resources.load_media(
+            player_respawned_sound: resources.load(
                 crate::embedded_asset!("sounds/player_respawned.wav"), Retention::Session,
             ),
 
@@ -836,7 +840,7 @@ impl ObstacleCourseFreeMovementPlayer {
         &mut self,
         input: &ActionsFrameState,
         physic_system: &PhysicsSystem,
-        ui_system: &mut HudView,
+        ui_system: &mut Option<HudView>,
         delta: f32
     )
     {
@@ -846,18 +850,22 @@ impl ObstacleCourseFreeMovementPlayer {
 
             if self.show_tutorial_widndow_timer <= 1.0
             {
-                ui_system.part(HudPart::RotatorTutorialDraft).set_visibility(true);
-                ui_system.part(HudPart::RotatorTutorialDraft).set_alpha(
-                    1.0 - self.show_tutorial_widndow_timer
-                );
+                if let Some(ui_system) = ui_system {
+                    ui_system.part(HudPart::RotatorTutorialDraft).set_visibility(true);
+                    ui_system.part(HudPart::RotatorTutorialDraft).set_alpha(
+                        1.0 - self.show_tutorial_widndow_timer
+                    );
+                }
             }
             else if self.show_tutorial_widndow_timer <= 0.0
             {
                 self.show_tutorial_widndow_timer = 0.0;
 
-                ui_system.part(HudPart::RotatorTutorialDraft).set_alpha(
-                    1.0
-                );
+                if let Some(ui_system) = ui_system {
+                    ui_system.part(HudPart::RotatorTutorialDraft).set_alpha(
+                        1.0
+                    );
+                }
             }
         }
         let with_rotator_tool = {
@@ -1103,8 +1111,8 @@ impl ObstacleCourseFreeMovementPlayer {
     fn respawn(
         &mut self,
         physic_system: &PhysicsSystem,
-        ui_system: &mut HudView,
-        audio_system: &mut AudioSystem,
+        ui_system: &mut Option<HudView>,
+        audio_system: Option<&WorldAudio>,
         messenger: &mut Messenger,
     ) {
 
@@ -1148,26 +1156,30 @@ impl ObstacleCourseFreeMovementPlayer {
 
         self.inner_state.restore_w_shift_and_rotate_values();
 
-        audio_system.spawn_non_spatial_sound(
-            &self.player_respawned_sound,
-            1.0,
-            1.0,
-            false,
-            true,
-            fyrox_sound::source::Status::Playing,
-        );
+        if let Some(audio) = audio_system {
+            audio.spawn_non_spatial_sound(
+                &self.player_respawned_sound,
+                1.0,
+                1.0,
+                false,
+                true,
+                fyrox_sound::source::Status::Playing,
+            );
+        }
 
-        let health_bar = match self.inner_state.team {
-            Team::Red => ui_system.part(HudPart::HeathBarRed),
-            Team::Blue => ui_system.part(HudPart::HeathBarBlue),
-        };
+        if let Some(ui_system) = ui_system {
+            let health_bar = match self.inner_state.team {
+                Team::Red => ui_system.part(HudPart::HeathBarRed),
+                Team::Blue => ui_system.part(HudPart::HeathBarBlue),
+            };
 
-        let bar_value = {
-            (self.inner_state.hp as f32 / main_player::PLAYER_MAX_HP as f32)
-                .clamp(0.0, 1.0)
-        };
+            let bar_value = {
+                (self.inner_state.hp as f32 / main_player::PLAYER_MAX_HP as f32)
+                    .clamp(0.0, 1.0)
+            };
 
-        health_bar.set_bar_value(bar_value);
+            health_bar.set_bar_value(bar_value);
+        }
 
         let my_id = self.get_id().expect("Player have not ActorID");
 
@@ -1280,8 +1292,8 @@ impl ObstacleCourseFreeMovementPlayer {
     pub fn process_player_respawn(
         &mut self,
         physic_system: &PhysicsSystem,
-        ui_system: &mut HudView,
-        audio_system: &mut AudioSystem,
+        ui_system: &mut Option<HudView>,
+        audio_system: Option<&WorldAudio>,
         messenger: &mut Messenger,
         input: &ActionsFrameState,
     )
@@ -1307,7 +1319,7 @@ impl ObstacleCourseFreeMovementPlayer {
     pub fn process_player_rotation(
         &mut self,
         input: &ActionsFrameState,
-        ui: &mut HudView,
+        ui: &mut Option<HudView>,
         mouse_sensitivity: f32,
         delta: f32,
     )
@@ -1380,20 +1392,21 @@ impl ObstacleCourseFreeMovementPlayer {
 
         if input.show_hide_controls.is_action_just_pressed()
         {
-            let tutorial = ui.part(HudPart::RotatorTutorialDraft);
+            if let Some(ui) = ui {
+                let tutorial = ui.part(HudPart::RotatorTutorialDraft);
 
-            if tutorial.visibility()
-            {
-                tutorial.set_visibility(false);
-            }
-            else
-            {
-                if with_rotator_tool
+                if tutorial.visibility()
                 {
-                    tutorial.set_visibility(true);
-                }    
-            }
-        }
+                    tutorial.set_visibility(false);
+                }
+                else
+                {
+                    if with_rotator_tool
+                    {
+                        tutorial.set_visibility(true);
+                    }
+                }
+            }        }
 
         self.rotator_tool_equipped = with_rotator_tool;
 
@@ -1601,12 +1614,12 @@ impl ControlledActor for ObstacleCourseFreeMovementPlayer
     fn spawn(
         &mut self,
         world: &mut WorldContext,
-        shared: &mut EngineSharedSystems,
+        _shared: &mut EngineSharedSystems,
     ) {
         let physics_system = world.physics;
         let messenger = &mut *world.messenger;
-        let ui_system = &mut self.hud.view(world.ui.widgets());
-        let audio_system = &mut shared.audio;
+        let ui_system = &mut self.hud.world_view(world.graphics.as_deref_mut());
+        let audio_system = world.audio.as_deref();
 
         self.inner_state.saved_angle_of_rotation = Vec4::ZERO;
         self.base_xz_zw_xw_rotation = Mat4::IDENTITY;
@@ -1624,26 +1637,30 @@ impl ControlledActor for ObstacleCourseFreeMovementPlayer
 
         self.inner_state.restore_w_shift_and_rotate_values();
 
-        audio_system.spawn_non_spatial_sound(
-            &self.player_respawned_sound,
-            1.0,
-            1.0,
-            false,
-            true,
-            fyrox_sound::source::Status::Playing,
-        );
+        if let Some(audio) = audio_system {
+            audio.spawn_non_spatial_sound(
+                &self.player_respawned_sound,
+                1.0,
+                1.0,
+                false,
+                true,
+                fyrox_sound::source::Status::Playing,
+            );
+        }
 
-        let health_bar = match self.inner_state.team {
-            Team::Red => ui_system.part(HudPart::HeathBarRed),
-            Team::Blue => ui_system.part(HudPart::HeathBarBlue),
-        };
+        if let Some(ui_system) = ui_system {
+            let health_bar = match self.inner_state.team {
+                Team::Red => ui_system.part(HudPart::HeathBarRed),
+                Team::Blue => ui_system.part(HudPart::HeathBarBlue),
+            };
 
-        let bar_value = {
-            (self.inner_state.hp as f32 / main_player::PLAYER_MAX_HP as f32)
-                .clamp(0.0, 1.0)
-        };
+            let bar_value = {
+                (self.inner_state.hp as f32 / main_player::PLAYER_MAX_HP as f32)
+                    .clamp(0.0, 1.0)
+            };
 
-        health_bar.set_bar_value(bar_value);
+            health_bar.set_bar_value(bar_value);
+        }
 
         let my_id = self.get_id().expect("Player have not ActorID");
 
@@ -1756,9 +1773,10 @@ impl ControlledActor for ObstacleCourseFreeMovementPlayer
 
 fn set_right_team_hud(
     inner_state: &PlayerInnerState,
-    ui: &mut HudView
+    ui: &mut Option<HudView>
 )
 {
+    let Some(ui) = ui else { return };
     let hud_elem = ui.part(HudPart::Crosshair);
     hud_elem.set_visibility(true);
 
@@ -1842,7 +1860,7 @@ fn set_right_team_hud(
 fn process_dash(
 input: &ActionsFrameState,
     inner_state: &mut PlayerInnerState,
-    _audio_system: &mut AudioSystem,
+    _audio_system: Option<&WorldAudio>,
     _delta: f32,
 )
 {
@@ -1944,10 +1962,11 @@ pub fn process_player_movement_input(
 
 #[allow(dead_code)] // game content that is not wired into the current maps/modes; kept for later
 pub fn process_w_scanner_ui(
-    ui_system: &mut HudView,
+    ui_system: &mut Option<HudView>,
     inner_state: &PlayerInnerState,
 )
 {
+    let Some(ui_system) = ui_system else { return };
     let _xz = inner_state.saved_angle_of_rotation.x;
     let zw = inner_state.saved_angle_of_rotation.w;
 

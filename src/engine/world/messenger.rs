@@ -167,8 +167,8 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
-        render: &mut Option<super::WorldRenderSystem>,
-        ui: &mut super::UISystem,
+        graphics: &mut Option<Box<super::WorldGraphics>>,
+        audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
     )
     {
@@ -181,8 +181,8 @@ impl Messenger
                     let mut world = WorldContext {
                         main_actor_id: actors.main_actor_id(),
                         messenger: self,
-                        render: render.as_mut(),
-                        ui,
+                        graphics: graphics.as_deref_mut(),
+                        audio: audio.as_mut(),
                         physics,
                         time,
                     };
@@ -205,8 +205,8 @@ impl Messenger
                         let mut world = WorldContext {
                             main_actor_id,
                             messenger: self,
-                            render: render.as_mut(),
-                            ui,
+                            graphics: graphics.as_deref_mut(),
+                            audio: audio.as_mut(),
                             physics,
                             time,
                         };
@@ -217,7 +217,7 @@ impl Messenger
 
                 Queued::Command(command) =>
                 {
-                    self.execute_command(command, actors, physics, time, render, ui, shared);
+                    self.execute_command(command, actors, physics, time, graphics, audio, shared);
                 }
             }
         }
@@ -231,14 +231,14 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
-        render: &mut Option<super::WorldRenderSystem>,
-        ui: &mut super::UISystem,
+        graphics: &mut Option<Box<super::WorldGraphics>>,
+        audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
     )
     {
         for actor in new_actors
         {
-            self.add_actor(actor, actors, physics, time, render, ui, shared);
+            self.add_actor(actor, actors, physics, time, graphics, audio, shared);
         }
     }
 
@@ -250,12 +250,12 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
-        render: &mut Option<super::WorldRenderSystem>,
-        ui: &mut super::UISystem,
+        graphics: &mut Option<Box<super::WorldGraphics>>,
+        audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
     )
     {
-        let id = self.add_actor(actor, actors, physics, time, render, ui, shared);
+        let id = self.add_actor(actor, actors, physics, time, graphics, audio, shared);
 
         actors.set_main_actor_id(id);
     }
@@ -267,16 +267,16 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
-        render: &mut Option<super::WorldRenderSystem>,
-        ui: &mut super::UISystem,
+        graphics: &mut Option<Box<super::WorldGraphics>>,
+        audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
     )
     {
         let mut world = WorldContext {
             main_actor_id: actors.main_actor_id(),
             messenger: self,
-            render: render.as_mut(),
-            ui,
+            graphics: graphics.as_deref_mut(),
+            audio: audio.as_mut(),
             physics,
             time,
         };
@@ -294,8 +294,8 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
-        render: &mut Option<super::WorldRenderSystem>,
-        ui: &mut super::UISystem,
+        graphics: &mut Option<Box<super::WorldGraphics>>,
+        audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
     ) -> ActorID
     {
@@ -304,8 +304,8 @@ impl Messenger
         let mut world = WorldContext {
             main_actor_id: actors.main_actor_id(),
             messenger: self,
-            render: render.as_mut(),
-            ui,
+            graphics: graphics.as_deref_mut(),
+            audio: audio.as_mut(),
             physics,
             time,
         };
@@ -324,8 +324,8 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
-        render: &mut Option<super::WorldRenderSystem>,
-        ui: &mut super::UISystem,
+        graphics: &mut Option<Box<super::WorldGraphics>>,
+        audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
     )
     {
@@ -333,7 +333,7 @@ impl Messenger
         {
             CommandType::SpawnActor(actor) =>
             {
-                self.add_actor(*actor, actors, physics, time, render, ui, shared);
+                self.add_actor(*actor, actors, physics, time, graphics, audio, shared);
             }
 
             CommandType::SpawnControlledActor(actor_id) =>
@@ -351,8 +351,8 @@ impl Messenger
                                 let mut world = WorldContext {
                                     main_actor_id,
                                     messenger: self,
-                                    render: render.as_mut(),
-                                    ui,
+                                    graphics: graphics.as_deref_mut(),
+                                    audio: audio.as_mut(),
                                     physics,
                                     time,
                                 };

@@ -213,11 +213,11 @@ impl NetSession {
 
         let new_state = match state {
             SessionState::WaitingForUsersRequest => {
-                self.handle_waiting_for_user_input(&mut hud.view(world.ui.widgets()), shared)
+                self.handle_waiting_for_user_input(&mut hud.world_view(world.graphics.as_deref_mut()), shared)
             }
 
             SessionState::ConnectionFailure(timer, reason) => {
-                self.handle_connection_failure(timer, reason, world.messenger, &mut hud.view(world.ui.widgets()))
+                self.handle_connection_failure(timer, reason, world.messenger, &mut hud.world_view(world.graphics.as_deref_mut()))
             }
 
             SessionState::ConnectingToMatchmakingServer { connection, request_sent, attempts_left } => {
@@ -226,7 +226,7 @@ impl NetSession {
                     request_sent,
                     attempts_left,
                     it_is_2d_3d_example,
-                    &mut hud.view(world.ui.widgets()),
+                    &mut hud.world_view(world.graphics.as_deref_mut()),
                     shared,
                 )
             }
@@ -259,7 +259,8 @@ impl NetSession {
     }
 
 
-    fn set_status_title(&mut self, ui: &mut HudView, title: Option<HudPart>) {
+    fn set_status_title(&mut self, ui: &mut Option<HudView>, title: Option<HudPart>) {
+        let Some(ui) = ui else { return };
         if self.visible_status == title {
             return;
         }
@@ -277,7 +278,7 @@ impl NetSession {
         mut timer: u32,
         reason: ConnectionError,
         messenger: &mut Messenger,
-        ui_system: &mut HudView,
+        ui_system: &mut Option<HudView>,
     ) -> SessionState
     {
         let ui_elem = match &reason {
@@ -316,7 +317,7 @@ impl NetSession {
 
     fn handle_waiting_for_user_input(
         &mut self,
-        ui: &mut HudView,
+        ui: &mut Option<HudView>,
         shared: &mut EngineSharedSystems,
     ) -> SessionState
     {
@@ -343,7 +344,7 @@ impl NetSession {
         mut request_sent: bool,
         attempts_left: u64,
         it_is_2d_3d_example: bool,
-        ui: &mut HudView,
+        ui: &mut Option<HudView>,
         shared: &mut EngineSharedSystems,
     ) -> SessionState
     {
@@ -453,7 +454,7 @@ impl NetSession {
         shared: &mut EngineSharedSystems,
     ) -> SessionState
     {
-        self.set_status_title(&mut hud.view(world.ui.widgets()), Some(HudPart::TitleConnectingToServer));
+        self.set_status_title(&mut hud.world_view(world.graphics.as_deref_mut()), Some(HudPart::TitleConnectingToServer));
 
         if timeout_counter > 0 {
             timeout_counter -= 1;
@@ -555,7 +556,7 @@ impl NetSession {
         } else {
             HudPart::TitleConnectedToServer
         };
-        self.set_status_title(&mut hud.view(world.ui.widgets()), Some(title));
+        self.set_status_title(&mut hud.world_view(world.graphics.as_deref_mut()), Some(title));
 
         // Packets that arrived before a disconnect are processed first; the error comes after them.
         let lost_connection = match shared.net.receive(&connection) {
@@ -1706,7 +1707,7 @@ mod tests {
         let size = Vector2::new(160., 120.);
         let mut ui = UserInterface::new(size);
         ui.render_mode = RenderMode::OnChanges;
-        hud.attach(&mut ui, "Match HUD", 1);
+        hud.attach(Some(&mut ui), "Match HUD", 1);
         let mut net = NetSession::new();
         let update = |ui: &mut UserInterface| {
             while ui.poll_message_queue().processed_messages != 0 {}
@@ -1722,7 +1723,7 @@ mod tests {
             (connected, true),
             (connected, false),
         ] {
-            net.set_status_title(&mut hud.view(&mut ui), Some(title));
+            net.set_status_title(&mut Some(hud.view(&mut ui)), Some(title));
             assert_eq!(update(&mut ui), changed);
             assert_eq!(
                 hud.view(&mut ui).part(connected).visibility(),
@@ -1735,7 +1736,7 @@ mod tests {
         }
         for (visible, changed) in [(true, true), (true, false), (false, true), (false, false)] {
             net.set_connection_status_visible(visible);
-            net.handle_waiting_for_user_input(&mut hud.view(&mut ui), &mut shared);
+            net.handle_waiting_for_user_input(&mut Some(hud.view(&mut ui)), &mut shared);
             assert_eq!(update(&mut ui), changed);
             assert_eq!(
                 hud.view(&mut ui)

@@ -1,7 +1,6 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
-use crate::engine::shared_systems::audio::AudioSystem;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
 use fyrox_sound::buffer::SoundBufferResource;
 use crate::actor::main_player::constants::*;
@@ -41,7 +40,7 @@ use super::{
 
 
 pub struct Observer {
-    player_respawned_sound: Option<SoundBufferResource>,
+    player_respawned_sound: SoundBufferResource,
 
 
     id: Option<ActorID>,
@@ -293,7 +292,7 @@ impl Actor for Observer {
     ) {
         let delta = world.time.delta();
         let _messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
+        let audio_system = world.audio.as_deref();
 
 
         let input = shared.input.actions().clone();
@@ -454,7 +453,6 @@ impl Observer {
     #[allow(dead_code)] // game content that is not wired into the current maps/modes; kept for later
     pub fn new(
         resources: &mut ResourceLoader,
-        _audio_system: &mut AudioSystem,
         _blue_base_position: Vec4,
         _red_base_position: Vec4,
         red_spawn_points: Vec<Vec4>,
@@ -476,7 +474,7 @@ impl Observer {
         
         
         Observer {
-            player_respawned_sound: resources.load_media(
+            player_respawned_sound: resources.load(
                 crate::embedded_asset!("sounds/player_respawned.wav"), Retention::Session,
             ),
 
@@ -525,10 +523,10 @@ impl ControlledActor for Observer
 
     fn spawn(
         &mut self,
-        _world: &mut WorldContext,
-        shared: &mut EngineSharedSystems,
+        world: &mut WorldContext,
+        _shared: &mut EngineSharedSystems,
     ) {
-        let audio_system = &mut shared.audio;
+        let audio_system = world.audio.as_deref();
 
         let spawns: &Vec<Vec4>;
 
@@ -553,14 +551,16 @@ impl ControlledActor for Observer
         self.inner_state.saved_angle_of_rotation = Vec4::ZERO;
         self.inner_state.restore_w_shift_and_rotate_values();
 
-        audio_system.spawn_non_spatial_sound(
-            &self.player_respawned_sound,
-            1.0,
-            1.0,
-            false,
-            true,
-            fyrox_sound::source::Status::Playing,
-        );
+        if let Some(audio) = audio_system {
+            audio.spawn_non_spatial_sound(
+                &self.player_respawned_sound,
+                1.0,
+                1.0,
+                false,
+                true,
+                fyrox_sound::source::Status::Playing,
+            );
+        }
 
         self.screen_effects.w_scanner_ring_intensity = 0.0;
         self.screen_effects.w_scanner_radius = 0.0;

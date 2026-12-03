@@ -3,7 +3,7 @@
 
 
 
-use super::{World, WorldConfig};
+use super::{World, WorldConfig, WorldCreateError, WorldAudioOutput};
 use crate::engine::shared_systems::EngineSharedSystems;
 use fyrox_core::parking_lot::Mutex;
 use crate::engine::shared_systems::resources::{ResourceSystem, ResourceLoader};
@@ -108,6 +108,7 @@ pub struct WorldDescriptor {
     pub level_key: String,
     pub gpu: Option<WorldDescriptorGpu>,
     pub(super) source: Resource<LevelResource>,
+    resource_system: std::sync::Weak<ResourceSystem>,
     ready_actors: Mutex<(ActorWrapper, Vec<ActorWrapper>)>,
 }
 
@@ -123,10 +124,11 @@ pub struct WorldDescriptorGpu {
 
 impl WorldDescriptor {
     pub(in crate::engine) async fn prepare(
-        level_key: String, source: Resource<LevelResource>, gpu: Option<WorldDescriptorGpu>,
+        level_key: String, source: Resource<LevelResource>, gpu: WorldDescriptorGpu,
         resources: Arc<ResourceSystem>,
     ) -> Result<Self, String> {
         let level = source.data_ref().value().clone();
+        let resource_system = Arc::downgrade(&resources);
         let build = level.clone();
         let (actors, dependencies) = tokio::task::spawn_blocking(move || {
             let mut dependencies = Vec::new();
@@ -136,11 +138,10 @@ impl WorldDescriptor {
         for dep in dependencies {
             dep.await.map_err(|e| format!("Actor resource failed: {e:?}"))?;
         }
-        if let Some(gpu) = &gpu {
-            gpu.main.clone().await.map_err(|e| format!("Scene pipeline failed: {e:?}"))?;
-            gpu.sky.clone().await.map_err(|e| format!("Skybox failed: {e:?}"))?;
-        }
-        Ok(Self { level, level_key, gpu, source, ready_actors: Mutex::new(actors) })
+        gpu.main.clone().await.map_err(|e| format!("Scene pipeline failed: {e:?}"))?;
+        gpu.sky.clone().await.map_err(|e| format!("Skybox failed: {e:?}"))?;
+        let available = gpu.main.data_ref().value().is_ok() && gpu.sky.data_ref().value().is_ok();
+        Ok(Self { level, level_key, gpu: available.then_some(gpu), source, resource_system, ready_actors: Mutex::new(actors) })
     }
 
     pub(in crate::engine) fn take_actors(&self, resources: &mut ResourceLoader) -> (ActorWrapper, Vec<ActorWrapper>) {
@@ -150,9 +151,21 @@ impl WorldDescriptor {
 
     /// Refill the spare from the warm cache before publishing the world. Callbacks run
     /// after the swap, so they may request this descriptor again.
-    pub fn give_me_world(&self, config: WorldConfig, shared: &mut EngineSharedSystems) -> World {
+    pub fn construct_world(&self, config: WorldConfig, shared: &mut EngineSharedSystems) -> Result<World, WorldCreateError> {
+        if config.audio == Some(WorldAudioOutput::Spatial) {
+            return Err(WorldCreateError::SpatialAudioNotImplemented);
+        }
+        if !shared.resources.belongs_to(&self.resource_system) {
+            return Err(WorldCreateError::DifferentHost(self.level_key.clone()));
+        }
+        if config.audio.is_some() && shared.audio.is_none() {
+            return Err(WorldCreateError::AudioUnavailable(self.level_key.clone()));
+        }
+        if config.graphics.is_some() && (self.gpu.is_none() || shared.gpu.is_none() || shared.render.is_none()) {
+            return Err(WorldCreateError::GraphicsUnavailable(self.level_key.clone()));
+        }
         let (main, actors) = self.take_actors(&mut shared.resources);
-        World::activate(self, main, actors, config, shared)
+        Ok(World::activate(self, main, actors, config, shared))
     }
 }
 

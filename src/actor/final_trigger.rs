@@ -36,7 +36,7 @@ pub enum FinalTrggerMessage
 
 pub struct FinalTrgger
 {
-    team_win_sound: Option<SoundBufferResource>,
+    team_win_sound: SoundBufferResource,
 
 
     transform: Transform,
@@ -154,7 +154,7 @@ impl FinalTrgger
         coloring_areas.push(coloring_area);
 
         FinalTrgger {
-            team_win_sound: resources.load_media(
+            team_win_sound: resources.load(
                 crate::embedded_asset!("sounds/team_win.wav"), Retention::Session,
             ),
 
@@ -282,10 +282,10 @@ impl Actor for FinalTrgger
         &mut self,
         message: &Message,
         world: &mut WorldContext,
-        shared: &mut EngineSharedSystems,
+        _shared: &mut EngineSharedSystems,
     ) {
         let messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
+        let audio_system = world.audio.as_deref();
 
         
         let _from = message.from;
@@ -344,18 +344,20 @@ impl Actor for FinalTrgger
                                 {
                                     self.is_triggered = true;
 
-                                    audio_system.spawn_spatial_sound(
-                                        &self.team_win_sound,
-                                        1.0,
-                                        1.0,
-                                        false,
-                                        true,
-                                        Status::Playing,
-                                        self.transform.get_position(),
-                                        1.0,
-                                        1.0,
-                                        15.0
-                                    );
+                                    if let Some(audio) = audio_system {
+                                        audio.spawn_spatial_sound(
+                                            &self.team_win_sound,
+                                            1.0,
+                                            1.0,
+                                            false,
+                                            true,
+                                            Status::Playing,
+                                            self.transform.get_position(),
+                                            1.0,
+                                            1.0,
+                                            15.0
+                                        );
+                                    }
 
                                     effects::spawn_wave(
                                         messenger,

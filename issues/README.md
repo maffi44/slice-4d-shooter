@@ -13,6 +13,12 @@ Full rules and examples: [AGENTS.md](../AGENTS.md#issues-and-decision-context).
 - The directory contains a concise main file `<slug>.md` and, when extended discussion is needed, `<slug>-context.md`. Filenames never change; status, priority and dates live in task metadata and in the lists.
 - Links between tasks, documents and source comments point to the task directory, with the role/section described: “decision rationale in this task's context, §19”.
 
+### Subtasks and review follow-ups
+
+Create a separately tracked subtask in `issues/<area>/<parent>/<child>/`; the same convention applies to deeper stages. Its main file is `<child>.md`, with a sibling context for decisions and verification. Give parent and child their own metadata and one entry each in both open indexes. Link to the parent from each child and describe the dependency or review milestone in the parent. Existing committed addresses stay stable. Cross-cutting tasks can link to a stage from their existing directory.
+
+A review that leads to a refactoring can stay open and point to the implementation owner. Record any paired closure in both tasks; on the author's acceptance, update each card and both lists. A completed child can be reviewed independently. [World refactoring example](programming/world-systems-and-input/)
+
 ## Open task list order
 
 Rows are sorted by priority (High → Normal → Long-term), then by status group, then by creation date (oldest first):

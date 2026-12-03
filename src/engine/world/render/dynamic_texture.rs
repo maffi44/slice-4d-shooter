@@ -29,37 +29,14 @@ impl Drop for DynamicTextureInstance {
 pub struct DynamicTexture {
     image: TextureResource,
     instance: Weak<DynamicTextureInstance>,
-    dirty: Option<Arc<AtomicBool>>,
+    dirty: Arc<AtomicBool>,
 }
 impl DynamicTexture {
-    pub(in crate::engine::world) fn headless(size: UVec2) -> Self {
-        Self {
-            image: TextureResource::new_render_target(size.x, size.y),
-            instance: Weak::new(),
-            dirty: None,
-        }
-    }
     pub fn image(&self) -> TextureResource {
         self.image.clone()
     }
-    fn validate_headless_extent(&self) -> Result<(), String> {
-        match self.image.data_ref().kind() {
-            fyrox_ui::texture::TextureKind::Rectangle { width, height }
-                if width == 0 || height == 0 =>
-            {
-                Err(format!(
-                    "Invalid texture size {}",
-                    UVec2::new(width, height)
-                ))
-            }
-            _ => Ok(()),
-        }
-    }
     #[allow(dead_code)] // Actors may poll while the world keeps simulating.
     pub fn try_ready(&self) -> Option<Result<(), String>> {
-        if self.dirty.is_none() {
-            return Some(self.validate_headless_extent());
-        }
         let Some(instance) = self.instance.upgrade() else {
             return Some(Err("World was dropped".into()));
         };
@@ -70,9 +47,6 @@ impl DynamicTexture {
     }
     #[allow(dead_code)] // Loading callers can wait independently of simulation and rendering.
     pub async fn ready(&self) -> Result<(), String> {
-        if self.dirty.is_none() {
-            return self.validate_headless_extent();
-        }
         let mut state = self
             .instance
             .upgrade()
@@ -96,9 +70,7 @@ impl Drop for DynamicTexture {
         if let Some(instance) = self.instance.upgrade() {
             instance.owned.store(false, Ordering::Release);
             instance.task.abort();
-            if let Some(dirty) = &self.dirty {
-                dirty.store(true, Ordering::Release);
-            }
+            self.dirty.store(true, Ordering::Release);
         }
     }
 }
@@ -138,7 +110,7 @@ impl WorldRenderSystem {
 
                 let pipeline = pipeline_resource.await.map_err(|e| format!("{e:?}"))?;
                 let draw = Draw {
-                    pipeline: pipeline.data_ref().value().clone(),
+                    pipeline: pipeline.data_ref().value().clone().map_err(|_| "Dynamic texture pipeline requires a GPU")?,
                     groups,
                 };
                 Ok(Arc::new(TextureDraw {
@@ -166,7 +138,7 @@ impl WorldRenderSystem {
         let handle = DynamicTexture {
             image,
             instance: Arc::downgrade(&instance),
-            dirty: Some(self.dirty.clone()),
+            dirty: self.dirty.clone(),
         };
         self.dynamic_textures.push(instance);
         handle

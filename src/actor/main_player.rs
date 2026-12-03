@@ -2,7 +2,7 @@
 // Copyright (C) 2023-2026  Timofei Molokov
 
 use crate::actor::hud::{HudPart, HudView};
-use crate::engine::shared_systems::audio::AudioSystem;
+use crate::engine::world::audio::WorldAudio;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
 use fyrox_sound::buffer::SoundBufferResource;
 use crate::actor::main_player::constants::*;
@@ -94,8 +94,8 @@ pub struct PlayerScreenEffects {
 
 pub struct PlayersProjections
 {
-    projection_captured_sound: Option<SoundBufferResource>,
-    new_projection_sound: Option<SoundBufferResource>,
+    projection_captured_sound: SoundBufferResource,
+    new_projection_sound: SoundBufferResource,
 
     pub projections: Vec<PlayerProjection>,
     pub current_active_projection: Option<ActorID>
@@ -108,10 +108,10 @@ impl PlayersProjections
     {
         PlayersProjections
         {
-            projection_captured_sound: resources.load_media(
+            projection_captured_sound: resources.load(
                 crate::embedded_asset!("sounds/projection_captured.wav"), Retention::Session,
             ),
-            new_projection_sound: resources.load_media(
+            new_projection_sound: resources.load(
                 crate::embedded_asset!("sounds/new_projection.wav"), Retention::Session,
             ),
 
@@ -165,21 +165,23 @@ impl PlayersProjections
 
     pub fn deactivate_projections(
         &mut self,
-        audio_system: &mut AudioSystem
+        audio_system: Option<&WorldAudio>
     )
     {
         if self.current_active_projection.is_some()
         {
             //use the same sound for cuptured and lost 
             //projection, just with different pitch
-            audio_system.spawn_non_spatial_sound(
-                &self.projection_captured_sound,
-                0.70,
-                0.48,
-                false,
-                true,
-                Status::Playing,
-            );
+            if let Some(audio) = audio_system {
+                audio.spawn_non_spatial_sound(
+                    &self.projection_captured_sound,
+                    0.70,
+                    0.48,
+                    false,
+                    true,
+                    Status::Playing,
+                );
+            }
 
             self.current_active_projection = None;
         }
@@ -194,7 +196,7 @@ impl PlayersProjections
     pub fn set_projection_active(
         &mut self,
         projection_id: ActorID,
-        audio_system: &mut AudioSystem,
+        audio_system: Option<&WorldAudio>,
     )
     {
         for projection in &mut self.projections
@@ -205,7 +207,22 @@ impl PlayersProjections
                 {
                     if prev_pr_id != projection_id
                     {
-                        audio_system.spawn_non_spatial_sound(
+                        if let Some(audio) = audio_system {
+                            audio.spawn_non_spatial_sound(
+                                &self.projection_captured_sound,
+                                0.7,
+                                0.7,
+                                false,
+                                true,
+                                Status::Playing,
+                            );
+                        }
+                    }
+                }
+                else
+                {
+                    if let Some(audio) = audio_system {
+                        audio.spawn_non_spatial_sound(
                             &self.projection_captured_sound,
                             0.7,
                             0.7,
@@ -214,17 +231,6 @@ impl PlayersProjections
                             Status::Playing,
                         );
                     }
-                }
-                else
-                {
-                    audio_system.spawn_non_spatial_sound(
-                        &self.projection_captured_sound,
-                        0.7,
-                        0.7,
-                        false,
-                        true,
-                        Status::Playing,
-                    );
                 }
 
                 projection.is_active_by_timer = PROJECTION_ACTIVE_TIME;
@@ -246,7 +252,7 @@ impl PlayersProjections
         damage_intensity: f32,
         my_id: ActorID,
         projection_by_scanner: bool,
-        audio_system: &mut AudioSystem,
+        audio_system: Option<&WorldAudio>,
         messenger: &mut Messenger,
     )
     {
@@ -278,14 +284,16 @@ impl PlayersProjections
                     );
                 }
 
-                audio_system.spawn_non_spatial_sound(
-                    &self.new_projection_sound,
-                    0.7,
-                    1.0,
-                    false,
-                    true,
-                    Status::Playing
-                );
+                if let Some(audio) = audio_system {
+                    audio.spawn_non_spatial_sound(
+                        &self.new_projection_sound,
+                        0.7,
+                        1.0,
+                        false,
+                        true,
+                        Status::Playing
+                    );
+                }
 
                 let projection = PlayerProjection::new(
                     projection_id,
@@ -302,7 +310,7 @@ impl PlayersProjections
         &mut self,
         my_id: ActorID,
         messenger: &mut Messenger,
-        audio_system: &mut AudioSystem,
+        audio_system: Option<&WorldAudio>,
         delta: f32,
     )
     {
@@ -326,14 +334,16 @@ impl PlayersProjections
 
                     //use the same sound for cuptured and lost 
                     //projection, just with different pitch
-                    audio_system.spawn_non_spatial_sound(
-                        &self.projection_captured_sound,
-                        0.70,
-                        0.48,
-                        false,
-                        true,
-                        Status::Playing,
-                    );
+                    if let Some(audio) = audio_system {
+                        audio.spawn_non_spatial_sound(
+                            &self.projection_captured_sound,
+                            0.70,
+                            0.48,
+                            false,
+                            true,
+                            Status::Playing,
+                        );
+                    }
                 }
 
                 projection.anti_projection_mode_tick_timer -= delta;
@@ -386,14 +396,16 @@ impl PlayersProjections
 
                         //use the same sound for cuptured and lost 
                         //projection, just with different pitch
-                        audio_system.spawn_non_spatial_sound(
-                            &self.projection_captured_sound,
-                            0.70,
-                            0.48,
-                            false,
-                            true,
-                            Status::Playing,
-                        );
+                        if let Some(audio) = audio_system {
+                            audio.spawn_non_spatial_sound(
+                                &self.projection_captured_sound,
+                                0.70,
+                                0.48,
+                                false,
+                                true,
+                                Status::Playing,
+                            );
+                        }
                     }
 
                     projection.is_active_intensity = lerpf(
@@ -736,8 +748,8 @@ use crate::engine::world::render::{DynamicTexture, DynamicTextureType, ScannerPl
 pub struct WScanner
 {
     displays: Option<[DynamicTexture; 2]>,
-    scanner_sound_sound: Option<SoundBufferResource>,
-    anti_projection_mode_enabled_sound: Option<SoundBufferResource>,
+    scanner_sound_sound: SoundBufferResource,
+    anti_projection_mode_enabled_sound: SoundBufferResource,
 
     pub w_scanner_enable: bool,
     pub w_scanner_radius: f32,
@@ -749,18 +761,21 @@ pub struct WScanner
 
 impl WScanner
 {
-    pub fn new(
-        resources: &mut ResourceLoader,) -> WScanner
+    pub fn new(resources: &mut ResourceLoader) -> WScanner
     {
-        let w_scanner_reloading_time =  SCANNER_RELOADING_TIME;
+        // Both displays and every CTF player use the same pipeline for this session.
+        resources.load::<crate::engine::shared_systems::resources::graphics::RenderPipelineResource>(
+            "scanner.pipeline", Retention::Session,
+        );
+        let w_scanner_reloading_time = SCANNER_RELOADING_TIME;
         let w_scanner_enemies_show_time =  SCANNER_SHOW_ENEMIES_TIME;
 
         WScanner {
             displays: None,
-            scanner_sound_sound: resources.load_media(
+            scanner_sound_sound: resources.load(
                 crate::embedded_asset!("sounds/scanner_sound.wav"), Retention::Session,
             ),
-            anti_projection_mode_enabled_sound: resources.load_media(
+            anti_projection_mode_enabled_sound: resources.load(
                 crate::embedded_asset!("sounds/anti_projection_mode_enabled.wav"), Retention::Session,
             ),
 
@@ -776,12 +791,12 @@ impl WScanner
     pub fn attach_displays(
         &mut self,
         hud: &crate::actor::hud::ActorHud,
-        world: &mut WorldContext,
-        shared: &mut EngineSharedSystems,
+        graphics: &mut crate::engine::world::WorldGraphics,
+        resources: &mut ResourceLoader,
     ) {
         let [zx, zw] = [ScannerPlane::Zx, ScannerPlane::Zw].map(|plane| {
-            world.create_dynamic_texture(
-                &mut shared.resources,
+            graphics.render.create_dynamic_texture(
+                resources,
                 DynamicTextureType::Scanner(plane),
                 glam::UVec2::splat(256),
             )
@@ -792,7 +807,7 @@ impl WScanner
             (HudPart::RightScannerDisplayRed, zw.image()),
             (HudPart::RightScannerDisplayBlue, zw.image()),
         ] {
-            hud.view(world.ui.widgets()).part(id).set_image(key);
+            hud.view(graphics.ui.widgets()).part(id).set_image(key);
         }
         self.displays = Some([zx, zw]);
     }
@@ -809,10 +824,10 @@ impl WScanner
 pub struct MainPlayer {
     hud: crate::actor::hud::ActorHud,
     tutorial: tutorial::Tutorial,
-    player_get_scanned_sound: Option<SoundBufferResource>,
-    player_respawned_sound: Option<SoundBufferResource>,
-    rotating_around_w_sound: Option<SoundBufferResource>,
-    shifting_along_w_sound: Option<SoundBufferResource>,
+    player_get_scanned_sound: SoundBufferResource,
+    player_respawned_sound: SoundBufferResource,
+    rotating_around_w_sound: SoundBufferResource,
+    shifting_along_w_sound: SoundBufferResource,
 
 
     id: Option<ActorID>,
@@ -909,36 +924,38 @@ pub enum PlayerMessage {
 impl Actor for MainPlayer {
     fn on_added_to_world(&mut self, world: &mut WorldContext, shared: &mut EngineSharedSystems) {
         self.hud.attach_player(self.get_id().expect("registered player"), world);
-        self.tutorial.attach(world.ui.widgets());
-        self.w_scanner.attach_displays(&self.hud,world,shared);
+        if let Some(graphics) = world.graphics.as_deref_mut() {
+            self.tutorial.attach(graphics.ui.widgets());
+            self.w_scanner.attach_displays(&self.hud, graphics, &mut shared.resources);
+        }
     }
 
 
     fn on_world_started(
         &mut self,
-        _world: &mut WorldContext,
-        shared: &mut EngineSharedSystems,
+        world: &mut WorldContext,
+        _shared: &mut EngineSharedSystems,
     )
     {
-        let audio_system = &mut shared.audio;
+        let audio_system = world.audio.as_deref();
 
-        let rotating_around_w_sound_handle = audio_system.spawn_non_spatial_sound(
+        let rotating_around_w_sound_handle = audio_system.and_then(|audio| audio.spawn_non_spatial_sound(
             &self.rotating_around_w_sound,
             0.0,
             1.0,
             true,
             false,
             fyrox_sound::source::Status::Playing
-        );
+        ));
 
-        let shifting_along_w_sound_handle = audio_system.spawn_non_spatial_sound(
+        let shifting_along_w_sound_handle = audio_system.and_then(|audio| audio.spawn_non_spatial_sound(
             &self.shifting_along_w_sound,
             0.0,
             1.0,
             true,
             false,
             fyrox_sound::source::Status::Playing
-        );
+        ));
 
         self.inner_state.rotating_around_w_sound_handle = rotating_around_w_sound_handle;
         self.inner_state.shifting_along_w_sound_handle = shifting_along_w_sound_handle;
@@ -958,11 +975,11 @@ impl Actor for MainPlayer {
         world: &mut WorldContext,
         shared: &mut EngineSharedSystems,
     ) {
-        if self.hud.handle_message(&message.message, world.ui.widgets()) { return; }
+        if world.graphics.as_deref_mut().is_some_and(|graphics| self.hud.handle_message(&message.message, graphics.ui.widgets())) { return; }
         let physic_system = world.physics;
         let messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
-        let ui_system = &mut self.hud.view(world.ui.widgets());
+        let audio_system = world.audio.as_deref();
+        let ui_system = &mut self.hud.world_view(world.graphics.as_deref_mut());
         let _time_system = &shared.time;
 
         let from = message.from;
@@ -1031,7 +1048,7 @@ impl Actor for MainPlayer {
                 match message
                 {
                     SpecificActorMessage::TutorialLinkRequested(link) => {
-                        self.tutorial.open_link(*link, ui_system.ui, messenger);
+                        if let Some(hud) = ui_system { self.tutorial.open_link(*link, hud.ui, messenger); }
                     }
                     SpecificActorMessage::PlayerMessage(message) =>
                     {
@@ -1041,14 +1058,16 @@ impl Actor for MainPlayer {
 
                             PlayerMessage::YouWasScanned =>
                             {
-                                audio_system.spawn_non_spatial_sound(
-                                    &self.player_get_scanned_sound,
-                                    0.45,
-                                    0.8,
-                                    false,
-                                    true,
-                                    Status::Playing,
-                                );
+                                if let Some(audio) = audio_system {
+                                    audio.spawn_non_spatial_sound(
+                                        &self.player_get_scanned_sound,
+                                        0.45,
+                                        0.8,
+                                        false,
+                                        true,
+                                        Status::Playing,
+                                    );
+                                }
                             }
 
                             PlayerMessage::DataForProjection(
@@ -1532,8 +1551,8 @@ impl Actor for MainPlayer {
         let delta = world.time.delta();
         let physic_system = world.physics;
         let messenger = &mut *world.messenger;
-        let audio_system = &mut shared.audio;
-        let ui_system = &mut self.hud.view(world.ui.widgets());
+        let audio_system = world.audio.as_deref();
+        let ui_system = &mut self.hud.world_view(world.graphics.as_deref_mut());
         let _time_system = &shared.time;
 
 
@@ -1547,7 +1566,9 @@ impl Actor for MainPlayer {
             will_jump: false,
         };
 
-        ui_system.part(HudPart::WAimFrame).set_visibility(false);
+        if let Some(ui_system) = ui_system {
+            ui_system.part(HudPart::WAimFrame).set_visibility(false);
+        }
 
         let my_id = self.get_id().expect("Player have not ActorID");
         
@@ -1734,7 +1755,7 @@ impl Actor for MainPlayer {
         }
 
         if input.show_hide_controls.is_action_just_pressed() {
-            self.tutorial.toggle(ui_system.ui);
+            if let Some(hud) = ui_system { self.tutorial.toggle(hud.ui); }
         }
         process_ui_tutorial_window_input(
             &input,
@@ -1793,8 +1814,8 @@ pub fn process_projection_w_aim(
     input: &ActionsFrameState,
     inner_state: &mut PlayerInnerState,
     screen_effects: &mut PlayerScreenEffects,
-    ui_system: &mut HudView,
-    audio_system: &mut AudioSystem,
+    ui_system: &mut Option<HudView>,
+    audio_system: Option<&WorldAudio>,
 )
 {
     if input.w_aim.is_action_just_pressed()
@@ -1807,7 +1828,9 @@ pub fn process_projection_w_aim(
     if inner_state.w_aim_enabled
     {
         {
-            ui_system.part(HudPart::WAimFrame).set_visibility(true);
+            if let Some(ui_system) = ui_system {
+                ui_system.part(HudPart::WAimFrame).set_visibility(true);
+            }
         }
         
         let view_vec = inner_state.get_rotation_matrix() * FORWARD;
@@ -1974,10 +1997,11 @@ pub fn process_player_rotation(
 
 
 pub fn process_w_scanner_ui(
-    ui_system: &mut HudView,
+    ui_system: &mut Option<HudView>,
     inner_state: &PlayerInnerState,
 )
 {
+    let Some(ui_system) = ui_system else { return };
     let _xz = inner_state.saved_angle_of_rotation.x;
     let zw = inner_state.saved_angle_of_rotation.w;
 
@@ -2001,7 +2025,7 @@ pub fn process_w_scanner_ui(
 
 
 pub fn process_w_rotation_sound(
-    audio_system: &mut AudioSystem,
+    audio_system: Option<&WorldAudio>,
     inner_state: &mut PlayerInnerState,
     delta: f32,
 )
@@ -2029,11 +2053,13 @@ pub fn process_w_rotation_sound(
 
     inner_state.rotating_around_w_sound_gain = gain;
 
-    audio_system.sound_set_pitch_and_gain(
-        inner_state.rotating_around_w_sound_handle,
-        base_pitch,//D + addition_pitch,
-        gain
-    );
+    if let Some(audio) = audio_system {
+        audio.sound_set_pitch_and_gain(
+            inner_state.rotating_around_w_sound_handle,
+            base_pitch,//D + addition_pitch,
+            gain
+        );
+    }
 }
 
 
@@ -2043,7 +2069,7 @@ const TITLE_PRESS_T_FOR_TUTRIAL_TOGGLE_TIME: f32 = 0.6;
 pub fn process_ui_tutorial_window_input(
     input: &ActionsFrameState,
     inner_state: &mut PlayerInnerState,
-    ui: &mut HudView,
+    ui: &mut Option<HudView>,
     messenger: &mut Messenger,
     my_id: ActorID,
     delta: f32,
@@ -2053,34 +2079,37 @@ pub fn process_ui_tutorial_window_input(
     {
         inner_state.tutrial_window_was_open = true;
 
-        ui.part(HudPart::TitlePressTForTutorial).set_visibility(true);
+        if let Some(ui) = ui {
+            ui.part(HudPart::TitlePressTForTutorial).set_visibility(true);
+        }
     }
 
-    let press_t_for_tutorial = ui
-            .part(HudPart::TitlePressTForTutorial)
-            ;
-    
-    if !inner_state.tutrial_window_was_open
-    {
-        inner_state.title_press_t_for_tutorial_toggle_timer += delta;
+    if let Some(ui) = ui {
+        let press_t_for_tutorial = ui.part(HudPart::TitlePressTForTutorial);
 
-        if inner_state.title_press_t_for_tutorial_toggle_timer >=
-            TITLE_PRESS_T_FOR_TUTRIAL_TOGGLE_TIME
+        if !inner_state.tutrial_window_was_open
         {
-            inner_state.title_press_t_for_tutorial_toggle_timer = 0.0;
+            inner_state.title_press_t_for_tutorial_toggle_timer += delta;
 
-            let visible = press_t_for_tutorial.visibility();
-            
-            press_t_for_tutorial.set_visibility(!visible);
+            if inner_state.title_press_t_for_tutorial_toggle_timer >=
+                TITLE_PRESS_T_FOR_TUTRIAL_TOGGLE_TIME
+            {
+                inner_state.title_press_t_for_tutorial_toggle_timer = 0.0;
+
+                let visible = press_t_for_tutorial.visibility();
+
+                press_t_for_tutorial.set_visibility(!visible);
+            }
+
+            press_t_for_tutorial.set_position(Vec2::new(-0.13, 0.03));
+        }
+        else
+        {
+            press_t_for_tutorial.set_position(Vec2::new(-1.0, 1.0));
         }
 
-        press_t_for_tutorial.set_position(Vec2::new(-0.13, 0.03));
     }
-    else
-    {
-        press_t_for_tutorial.set_position(Vec2::new(-1.0, 1.0));
-    }
-    
+
     if input.show_hide_controls.is_action_just_pressed()
     {
         if inner_state.tutrial_window_was_open == false
@@ -2093,14 +2122,16 @@ pub fn process_ui_tutorial_window_input(
 
             inner_state.tutrial_window_was_open = true;
     
-            ui.part(HudPart::TitlePressTForTutorial).set_visibility(true);
+            if let Some(ui) = ui {
+                ui.part(HudPart::TitlePressTForTutorial).set_visibility(true);
+            }
         }
     }
 }
 
 
 pub fn process_w_shift_sound(
-    audio_system: &mut AudioSystem,
+    audio_system: Option<&WorldAudio>,
     inner_state: &mut PlayerInnerState,
     it_is_3d_example: bool,
 )
@@ -2149,11 +2180,13 @@ pub fn process_w_shift_sound(
         )
     };
 
-    audio_system.sound_set_pitch_and_gain(
-        inner_state.shifting_along_w_sound_handle,
-        shift_pitch as f64,//D + addition_pitch,
-        shift_gain
-    );
+    if let Some(audio) = audio_system {
+        audio.sound_set_pitch_and_gain(
+            inner_state.shifting_along_w_sound_handle,
+            shift_pitch as f64,//D + addition_pitch,
+            shift_gain
+        );
+    }
 
     inner_state.player_previous_w_position = if it_is_3d_example
     {
@@ -2284,7 +2317,7 @@ pub fn process_player_primary_jump_input(
 pub fn process_player_second_jump_input(
     input: &ActionsFrameState,
     inner_state: &mut PlayerInnerState,
-    _audio_system: &mut AudioSystem,
+    _audio_system: Option<&WorldAudio>,
     jump_along_w: bool,
     _delta: f32,
 )
@@ -2355,8 +2388,8 @@ pub fn process_w_scanner(
     screen_effects: &mut PlayerScreenEffects,
     w_scanner: &mut WScanner,
     physic_system: &PhysicsSystem,
-    ui_system: &mut HudView,
-    audio_system: &mut AudioSystem,
+    ui_system: &mut Option<HudView>,
+    audio_system: Option<&WorldAudio>,
     messenger: &mut Messenger,
     my_id: ActorID,
     delta: f32,
@@ -2391,14 +2424,16 @@ pub fn process_w_scanner(
                     }
                 );
 
-                audio_system.spawn_non_spatial_sound(
-                    &w_scanner.scanner_sound_sound,
-                    0.9,
-                    1.0,
-                    false,
-                    true,
-                    fyrox_sound::source::Status::Playing,
-                );
+                if let Some(audio) = audio_system {
+                    audio.spawn_non_spatial_sound(
+                        &w_scanner.scanner_sound_sound,
+                        0.9,
+                        1.0,
+                        false,
+                        true,
+                        fyrox_sound::source::Status::Playing,
+                    );
+                }
 
                 w_scanner.w_scanner_reloading_time = 0.0;
                 
@@ -2428,14 +2463,16 @@ pub fn process_w_scanner(
                 ),
             );
 
-            audio_system.spawn_non_spatial_sound(
-                &w_scanner.anti_projection_mode_enabled_sound,
-                0.81,
-                1.0,
-                false,
-                true,
-                fyrox_sound::source::Status::Playing,
-            );
+            if let Some(audio) = audio_system {
+                audio.spawn_non_spatial_sound(
+                    &w_scanner.anti_projection_mode_enabled_sound,
+                    0.81,
+                    1.0,
+                    false,
+                    true,
+                    fyrox_sound::source::Status::Playing,
+                );
+            }
 
             w_scanner.w_scanner_reloading_time = 0.0;
         }
@@ -2532,17 +2569,19 @@ pub fn process_w_scanner(
         }
     }
 
-    let scanner_ui = match inner_state.team {
-        Team::Blue => ui_system.part(HudPart::ScannerBlue),
-        Team::Red => ui_system.part(HudPart::ScannerRed),
-    };
+    if let Some(ui_system) = ui_system {
+        let scanner_ui = match inner_state.team {
+            Team::Blue => ui_system.part(HudPart::ScannerBlue),
+            Team::Red => ui_system.part(HudPart::ScannerRed),
+        };
 
-    let bar_value = {
-        (w_scanner.w_scanner_reloading_time / SCANNER_RELOADING_TIME)
-            .clamp(0.0, 1.0)
-    };
+        let bar_value = {
+            (w_scanner.w_scanner_reloading_time / SCANNER_RELOADING_TIME)
+                .clamp(0.0, 1.0)
+        };
 
-    scanner_ui.set_bar_value(bar_value);
+        scanner_ui.set_bar_value(bar_value);
+    }
 }
 
 
@@ -2627,14 +2666,16 @@ pub fn process_player_respawn(
 
 pub fn set_audio_listener_position
 (
-    audio_system: &mut AudioSystem,
+    audio_system: Option<&WorldAudio>,
     inner_state: &PlayerInnerState,
 )
 {
-    audio_system.set_listener_position_and_look_vector(
-        inner_state.get_position(),
-        inner_state.transform.get_direction_for_audio_system()
-    );
+    if let Some(audio) = audio_system {
+        audio.set_listener_position_and_look_vector(
+            inner_state.get_position(),
+            inner_state.transform.get_direction_for_audio_system()
+        );
+    }
 }
 
 
@@ -2691,8 +2732,8 @@ pub fn process_devices_while_player_is_dead
     input: &ActionsFrameState,
     my_id: ActorID,
     physic_system: &PhysicsSystem,
-    audio_system: &mut AudioSystem,
-    ui_system: &mut HudView,
+    audio_system: Option<&WorldAudio>,
+    ui_system: &mut Option<HudView>,
     messenger: &mut Messenger,
     delta: f32,
 )
@@ -2743,8 +2784,8 @@ pub fn process_active_devices_input
     input: &ActionsFrameState,
     my_id: ActorID,
     physic_system: &PhysicsSystem,
-    audio_system: &mut AudioSystem,
-    ui_system: &mut HudView,
+    audio_system: Option<&WorldAudio>,
+    ui_system: &mut Option<HudView>,
     messenger: &mut Messenger,
     delta: f32,
 )
@@ -2824,8 +2865,8 @@ pub fn process_switch_active_hand_slot_input
     input: &ActionsFrameState,
     my_id: ActorID,
     physic_system: &PhysicsSystem,
-    audio_system: &mut AudioSystem,
-    ui_system: &mut HudView,
+    audio_system: Option<&WorldAudio>,
+    ui_system: &mut Option<HudView>,
     messenger: &mut Messenger,
 )
 {
@@ -2835,14 +2876,16 @@ pub fn process_switch_active_hand_slot_input
         {
             ActiveHandsSlot::Zero => {},
             _ => {
-                audio_system.spawn_non_spatial_sound(
-                    &inner_state.switch_weapon_sound,
-                    0.35,
-                    1.0,
-                    false,
-                    true,
-                    Status::Playing
-                );
+                if let Some(audio) = audio_system {
+                    audio.spawn_non_spatial_sound(
+                        &inner_state.switch_weapon_sound,
+                        0.35,
+                        1.0,
+                        false,
+                        true,
+                        Status::Playing
+                    );
+                }
 
                 inner_state.crosshair_target_rotation = CROSSHAIR_CHANGE_WEAPON_TARGET_ROTATION;
                 
@@ -2881,14 +2924,16 @@ pub fn process_switch_active_hand_slot_input
         {
             ActiveHandsSlot::First => {},
             _ => {
-                audio_system.spawn_non_spatial_sound(
-                    &inner_state.switch_weapon_sound,
-                    0.35,
-                    1.0,
-                    false,
-                    true,
-                    Status::Playing
-                );
+                if let Some(audio) = audio_system {
+                    audio.spawn_non_spatial_sound(
+                        &inner_state.switch_weapon_sound,
+                        0.35,
+                        1.0,
+                        false,
+                        true,
+                        Status::Playing
+                    );
+                }
 
                 inner_state.crosshair_target_rotation = CROSSHAIR_CHANGE_WEAPON_TARGET_ROTATION;
         
@@ -2929,14 +2974,16 @@ pub fn process_switch_active_hand_slot_input
         {
             ActiveHandsSlot::Second => {},
             _ => {
-                audio_system.spawn_non_spatial_sound(
-                    &inner_state.switch_weapon_sound,
-                    0.35,
-                    1.0,
-                    false,
-                    true,
-                    Status::Playing
-                );
+                if let Some(audio) = audio_system {
+                    audio.spawn_non_spatial_sound(
+                        &inner_state.switch_weapon_sound,
+                        0.35,
+                        1.0,
+                        false,
+                        true,
+                        Status::Playing
+                    );
+                }
 
                 inner_state.crosshair_target_rotation = CROSSHAIR_CHANGE_WEAPON_TARGET_ROTATION;
         
@@ -2977,14 +3024,16 @@ pub fn process_switch_active_hand_slot_input
         {
             ActiveHandsSlot::Third => {},
             _ => {
-                audio_system.spawn_non_spatial_sound(
-                    &inner_state.switch_weapon_sound,
-                    0.35,
-                    1.0,
-                    false,
-                    true,
-                    Status::Playing
-                );
+                if let Some(audio) = audio_system {
+                    audio.spawn_non_spatial_sound(
+                        &inner_state.switch_weapon_sound,
+                        0.35,
+                        1.0,
+                        false,
+                        true,
+                        Status::Playing
+                    );
+                }
 
                 inner_state.crosshair_target_rotation = CROSSHAIR_CHANGE_WEAPON_TARGET_ROTATION;
         
@@ -3033,8 +3082,8 @@ pub fn deavctivate_previous_device
     screen_effects: &mut PlayerScreenEffects,
     my_id: ActorID,
     physic_system: &PhysicsSystem,
-    audio_system: &mut AudioSystem,
-    ui_system: &mut HudView,
+    audio_system: Option<&WorldAudio>,
+    ui_system: &mut Option<HudView>,
     messenger: &mut Messenger,
 )
 {
@@ -3112,8 +3161,8 @@ pub fn get_effected_by_base
     _devices: &mut [Option<Box<dyn Device + Send>>;4],
     _my_id: ActorID,
     _physic_system: &PhysicsSystem,
-    _audio_system: &mut AudioSystem,
-    _ui_system: &mut HudView,
+    _audio_system: Option<&WorldAudio>,
+    _ui_system: &mut Option<HudView>,
     _messenger: &mut Messenger,
     _delta: f32,
 )
@@ -3183,8 +3232,8 @@ pub fn check_if_touching_death_plane(
     devices: &mut [Option<Box<dyn Device + Send>>;4],
     my_id: ActorID,
     physic_system: &PhysicsSystem,
-    audio_system: &mut AudioSystem,
-    ui_system: &mut HudView,
+    audio_system: Option<&WorldAudio>,
+    ui_system: &mut Option<HudView>,
     messenger: &mut Messenger,
 )
 {
@@ -3223,8 +3272,8 @@ pub fn die
     devices: &mut [Option<Box<dyn Device + Send>>;4],
     my_id: ActorID,
     physic_system: &PhysicsSystem,
-    audio_system: &mut AudioSystem,
-    ui_system: &mut HudView,
+    audio_system: Option<&WorldAudio>,
+    ui_system: &mut Option<HudView>,
     messenger: &mut Messenger,
 )
 {
@@ -3325,14 +3374,16 @@ pub fn die
         inner_state.is_enable = false;
         inner_state.after_death_timer = 0.0;
 
-        audio_system.spawn_non_spatial_sound(
-            &inner_state.player_died_sound,
-            0.37,
-            1.0,
-            false,
-            true,
-            fyrox_sound::source::Status::Playing
-        );
+        if let Some(audio) = audio_system {
+            audio.spawn_non_spatial_sound(
+                &inner_state.player_died_sound,
+                0.37,
+                1.0,
+                false,
+                true,
+                fyrox_sound::source::Status::Playing
+            );
+        }
 
         let players_death_explode = PlayersDeathExplosion::new(
             inner_state.transform.get_position(),
@@ -3380,8 +3431,8 @@ pub fn telefraged
     devices: &mut [Option<Box<dyn Device + Send>>;4],
     my_id: ActorID,
     physic_system: &PhysicsSystem,
-    audio_system: &mut AudioSystem,
-    ui_system: &mut HudView,
+    audio_system: Option<&WorldAudio>,
+    ui_system: &mut Option<HudView>,
     messenger: &mut Messenger,
 )
 {
@@ -3408,8 +3459,9 @@ pub fn telefraged
 pub fn make_hud_transparency_as_death_screen_effect(
     screen_effects: &PlayerScreenEffects,
     inner_state: &PlayerInnerState,
-    ui: &mut HudView,
+    ui: &mut Option<HudView>,
 ) {
+    let Some(ui) = ui else { return };
     let a = 1.0 - screen_effects.death_screen_effect.clamp(0.0, 1.0);
 
     use HudPart::*;
@@ -3467,9 +3519,10 @@ pub fn make_hud_transparency_as_death_screen_effect(
 
 pub fn set_right_team_hud(
     inner_state: &PlayerInnerState,
-    ui: &mut HudView
+    ui: &mut Option<HudView>
 )
 {
+    let Some(ui) = ui else { return };
     let hud_elem = ui.part(HudPart::Crosshair);
     hud_elem.set_visibility(true);
 
@@ -3564,36 +3617,40 @@ pub fn get_damage_and_add_force(
     devices: &mut [Option<Box<dyn Device + Send>>;4],
     my_id: ActorID,
     physic_system: &PhysicsSystem,
-    audio_system: &mut AudioSystem,
-    ui_system: &mut HudView,
+    audio_system: Option<&WorldAudio>,
+    ui_system: &mut Option<HudView>,
     messenger: &mut Messenger,
 ) {
 
-    audio_system.spawn_non_spatial_sound(
-        &inner_state.player_hited_sound,
-        0.4.lerp(0.6, (damage as f32/PLAYER_MAX_HP as f32).clamp(0.0, 1.0)),
-        1.0,
-        false,
-        true,
-        fyrox_sound::source::Status::Playing
-    );
+    if let Some(audio) = audio_system {
+        audio.spawn_non_spatial_sound(
+            &inner_state.player_hited_sound,
+            0.4.lerp(0.6, (damage as f32/PLAYER_MAX_HP as f32).clamp(0.0, 1.0)),
+            1.0,
+            false,
+            true,
+            fyrox_sound::source::Status::Playing
+        );
+    }
 
     screen_effects.getting_damage_screen_effect = 1.0;
 
     inner_state.hp -= damage as f32;
     inner_state.collider.add_force(force);
 
-    let health_bar = match inner_state.team {
-        Team::Red => ui_system.part(HudPart::HeathBarRed),
-        Team::Blue => ui_system.part(HudPart::HeathBarBlue),
-    };
+    if let Some(ui_system) = ui_system {
+        let health_bar = match inner_state.team {
+            Team::Red => ui_system.part(HudPart::HeathBarRed),
+            Team::Blue => ui_system.part(HudPart::HeathBarBlue),
+        };
 
-    let bar_value = {
-        (inner_state.hp as f32 / PLAYER_MAX_HP as f32)
-            .clamp(0.0, 1.0)
-    };
+        let bar_value = {
+            (inner_state.hp as f32 / PLAYER_MAX_HP as f32)
+                .clamp(0.0, 1.0)
+        };
 
-    health_bar.set_bar_value(bar_value);
+        health_bar.set_bar_value(bar_value);
+    }
 
     if inner_state.hp <= 0.0 {
         die(
@@ -3679,7 +3736,7 @@ impl MainPlayer {
     pub fn new(
         resources: &mut ResourceLoader,
         // master: InputMaster,
-        // audio_system: &mut AudioSystem,
+        // audio_system: Option<&WorldAudio>,
 
         red_spawn_points: Vec<Vec4>,
         blue_spawn_points: Vec<Vec4>,
@@ -3692,16 +3749,16 @@ impl MainPlayer {
         MainPlayer {
             hud: crate::actor::hud::ActorHud::player(resources),
             tutorial: tutorial::Tutorial::new(resources),
-            player_get_scanned_sound: resources.load_media(
+            player_get_scanned_sound: resources.load(
                 crate::embedded_asset!("sounds/player_get_scanned.wav"), Retention::Session,
             ),
-            player_respawned_sound: resources.load_media(
+            player_respawned_sound: resources.load(
                 crate::embedded_asset!("sounds/player_respawned.wav"), Retention::Session,
             ),
-            rotating_around_w_sound: resources.load_media(
+            rotating_around_w_sound: resources.load(
                 crate::embedded_asset!("sounds/rotating_around_w.wav"), Retention::Session,
             ),
-            shifting_along_w_sound: resources.load_media(
+            shifting_along_w_sound: resources.load(
                 crate::embedded_asset!("sounds/shifting_along_w.wav"), Retention::Session,
             ),
 
@@ -3809,12 +3866,12 @@ impl ControlledActor for MainPlayer
     fn spawn(
         &mut self,
         world: &mut WorldContext,
-        shared: &mut EngineSharedSystems,
+        _shared: &mut EngineSharedSystems,
     ) {
         let physics_system = world.physics;
         let messenger = &mut *world.messenger;
-        let ui_system = &mut self.hud.view(world.ui.widgets());
-        let audio_system = &mut shared.audio;
+        let ui_system = &mut self.hud.world_view(world.graphics.as_deref_mut());
+        let audio_system = world.audio.as_deref();
 
         let spawns: &Vec<Vec4>;
 
@@ -3892,26 +3949,30 @@ impl ControlledActor for MainPlayer
 
         self.inner_state.restore_w_shift_and_rotate_values();
 
-        audio_system.spawn_non_spatial_sound(
-            &self.player_respawned_sound,
-            1.0,
-            1.0,
-            false,
-            true,
-            fyrox_sound::source::Status::Playing,
-        );
+        if let Some(audio) = audio_system {
+            audio.spawn_non_spatial_sound(
+                &self.player_respawned_sound,
+                1.0,
+                1.0,
+                false,
+                true,
+                fyrox_sound::source::Status::Playing,
+            );
+        }
 
-        let health_bar = match self.inner_state.team {
-            Team::Red => ui_system.part(HudPart::HeathBarRed),
-            Team::Blue => ui_system.part(HudPart::HeathBarBlue),
-        };
+        if let Some(ui_system) = ui_system {
+            let health_bar = match self.inner_state.team {
+                Team::Red => ui_system.part(HudPart::HeathBarRed),
+                Team::Blue => ui_system.part(HudPart::HeathBarBlue),
+            };
 
-        let bar_value = {
-            (self.inner_state.hp as f32 / PLAYER_MAX_HP as f32)
-                .clamp(0.0, 1.0)
-        };
+            let bar_value = {
+                (self.inner_state.hp as f32 / PLAYER_MAX_HP as f32)
+                    .clamp(0.0, 1.0)
+            };
 
-        health_bar.set_bar_value(bar_value);
+            health_bar.set_bar_value(bar_value);
+        }
 
         let my_id = self.get_id().expect("Player have not ActorID");
 
