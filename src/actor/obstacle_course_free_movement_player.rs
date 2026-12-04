@@ -1,6 +1,8 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
+use crate::actor::main_player::input::{PlayerInput, ObstacleCourseActions};
+use crate::engine::world::input::ActionProfile;
 use crate::actor::hud::{HudPart, HudView};
 use crate::engine::world::audio::WorldAudio;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
@@ -23,7 +25,7 @@ use crate::{
         Actor, ActorID, CommonActorsMessage, Message, MessageType, SpecificActorMessage, device::{Device, EmptyHand, rotator::RotatorTool}, droped_rotator_tool::DropedRotatorToolMessage, main_player::{ActiveHandsSlot, PlayerMessage, PlayerScreenEffects, PlayersProjections, player_inner_state::PlayerInnerState}, new_spawn_area::NewSpawnAreaMessage, players_doll::PlayerDollInputState, trgger_orb::TriggerOrbMessage
     },
     engine::{
-        world::messenger::Messenger, shared_systems::input::ActionsFrameState, world::physics::{
+        world::messenger::Messenger, world::physics::{
             PhysicsSystem, colliders_container::PhysicalElement, kinematic_collider::KinematicColliderMessage
         }, shared_systems::render::{VisualElement, camera::Camera},  world::static_object::{BeamVolumeArea, SphericalVolumeArea, VolumeArea}
     },
@@ -43,6 +45,7 @@ const DITHERING_EFFET_FOV: f32 = 1.1;
 use crate::engine::world::render::{DynamicTexture, DynamicTextureType};
 
 pub struct ObstacleCourseFreeMovementPlayer {
+    actions: Option<ObstacleCourseActions>,
     hud: crate::actor::hud::ActorHud,
     minimap: Option<DynamicTexture>,
     player_respawned_sound: SoundBufferResource,
@@ -84,6 +87,10 @@ pub struct ObstacleCourseFreeMovementPlayer {
 }
 
 impl Actor for ObstacleCourseFreeMovementPlayer {
+    fn bind_actions(&mut self, profile: &ActionProfile) -> Result<(), String> {
+        self.actions = Some(ObstacleCourseActions::bind(profile)?);
+        Ok(())
+    }
 
     fn get_actor_as_controlled(&self) -> Option<&dyn ControlledActor> {
         Some(self)
@@ -469,15 +476,13 @@ impl Actor for ObstacleCourseFreeMovementPlayer {
         world: &mut WorldContext,
         shared: &mut EngineSharedSystems,
     ) {
+        let input = self.actions.as_ref().expect("attached player actions").read(world);
         let delta = world.time.delta();
         let physic_system = world.physics;
         let messenger = &mut *world.messenger;
         let audio_system = world.audio.as_deref();
         let ui_system = &mut self.hud.world_view(world.graphics.as_deref_mut());
         let _time_system = &shared.time;
-
-
-        let input = shared.input.actions().clone();
 
         let mut player_doll_input_state = PlayerDollInputState {
             move_forward: false,
@@ -690,34 +695,34 @@ impl Actor for ObstacleCourseFreeMovementPlayer {
 
 #[allow(dead_code)] // game content that is not wired into the current maps/modes; kept for later
 fn process_free_movement_input(
-    input: &ActionsFrameState,
+    input: &PlayerInput,
     inner_state: &mut PlayerInnerState,
     _delta: f32,
 )
 {
     let mut movement_vec = Vec4::ZERO;
     
-    if input.move_forward.is_action_pressed() {
+    if input.move_forward.pressed {
         movement_vec += FORWARD;
     }
 
-    if input.move_backward.is_action_pressed() {
+    if input.move_backward.pressed {
         movement_vec += BACKWARD;
     }
 
-    if input.move_right.is_action_pressed() {
+    if input.move_right.pressed {
         movement_vec += RIGHT;
     }
 
-    if input.move_left.is_action_pressed() {
+    if input.move_left.pressed {
         movement_vec += LEFT;
     }
 
-    if input.jump.is_action_pressed() {
+    if input.jump.pressed {
         movement_vec += W_DOWN;
     }
 
-    if input.jump_w.is_action_pressed() {
+    if input.jump_w.pressed {
         movement_vec += W_UP;
     }
 
@@ -797,6 +802,7 @@ impl ObstacleCourseFreeMovementPlayer {
         let _dithering_effect_target = dithering_effect;
 
         ObstacleCourseFreeMovementPlayer {
+            actions: None,
             hud: crate::actor::hud::ActorHud::obstacle(resources),
             minimap: None,
             player_respawned_sound: resources.load(
@@ -838,7 +844,7 @@ impl ObstacleCourseFreeMovementPlayer {
 
     fn process_navigation_input(
         &mut self,
-        input: &ActionsFrameState,
+        input: &PlayerInput,
         physic_system: &PhysicsSystem,
         ui_system: &mut Option<HudView>,
         delta: f32
@@ -932,7 +938,7 @@ impl ObstacleCourseFreeMovementPlayer {
 
         if with_rotator_tool
         {
-            if input.anti_projection_mode.is_action_just_pressed()
+            if input.anti_projection_mode.just_pressed
             {
                 if self.dithering_effect_target > 0.0
                 {
@@ -944,7 +950,7 @@ impl ObstacleCourseFreeMovementPlayer {
                 }
             }
     
-            if input.w_scanner.is_action_just_pressed()
+            if input.w_scanner.just_pressed
             {
                 self.navigation_lines_mode += 1u32;
     
@@ -954,7 +960,7 @@ impl ObstacleCourseFreeMovementPlayer {
                 }
             }
 
-            if input.first_mouse.is_action_pressed()
+            if input.fire.pressed
             {
                 self.first_mouse_was_pressed = true;
 
@@ -1054,9 +1060,11 @@ impl ObstacleCourseFreeMovementPlayer {
                     self.nav_slice_height_target = 0.0;
                 }
 
-                self.nav_slice_height_target -= input.mouse_wheel_delta.y*0.00105;
+                // Original navigation increments, in world distance per line and per pixel.
+                self.nav_slice_height_target -= input.wheel_lines.y * 0.00105;
+                self.nav_slice_height_target -= input.wheel_pixels.y * 0.00105;
         
-                if input.middle_mouse.is_action_just_pressed()
+                if input.middle_mouse.just_pressed
                 {
                     self.nav_slice_height_target = 0.0;
                 }
@@ -1295,7 +1303,7 @@ impl ObstacleCourseFreeMovementPlayer {
         ui_system: &mut Option<HudView>,
         audio_system: Option<&WorldAudio>,
         messenger: &mut Messenger,
-        input: &ActionsFrameState,
+        input: &PlayerInput,
     )
     {
         if self.inner_state.after_death_timer >= MAX_RESPAWN_TIMER
@@ -1305,7 +1313,7 @@ impl ObstacleCourseFreeMovementPlayer {
             return;
         }
 
-        if input.first_mouse.is_action_just_pressed()
+        if input.fire.just_pressed
         {
             if self.inner_state.after_death_timer >= MIN_RESPAWN_TIMER {
                 
@@ -1318,13 +1326,13 @@ impl ObstacleCourseFreeMovementPlayer {
 
     pub fn process_player_rotation(
         &mut self,
-        input: &ActionsFrameState,
+        input: &PlayerInput,
         ui: &mut Option<HudView>,
         mouse_sensitivity: f32,
         delta: f32,
     )
     {
-        // if input.w_aim.is_action_just_pressed()
+        // if input.w_aim.just_pressed
         // {
         //     self.base_xz_zw_xw_rotation = Mat4::IDENTITY;
         //     // self.zw_rotation_enabled = !self.zw_rotation_enabled;
@@ -1390,7 +1398,7 @@ impl ObstacleCourseFreeMovementPlayer {
             }
         };
 
-        if input.show_hide_controls.is_action_just_pressed()
+        if input.show_hide_controls.just_pressed
         {
             if let Some(ui) = ui {
                 let tutorial = ui.part(HudPart::RotatorTutorialDraft);
@@ -1419,9 +1427,9 @@ impl ObstacleCourseFreeMovementPlayer {
 
         if with_rotator_tool
         {
-            if input.second_mouse.is_action_just_pressed() ||
-                input.gamepad_left_stick_axis_delta.x != 0.0 ||
-                input.gamepad_left_stick_axis_delta.y != 0.0
+            if input.second_mouse.just_pressed ||
+                input.move_stick.x != 0.0 ||
+                input.move_stick.y != 0.0
             {
                 let zx_rotation = Mat4::from_rotation_y(xz);
 
@@ -1455,15 +1463,15 @@ impl ObstacleCourseFreeMovementPlayer {
 
             }
 
-            if input.second_mouse.is_action_pressed() {
+            if input.second_mouse.pressed {
 
                 if self.zw_rotation_enabled
                 {
-                    zw = input.mouse_axis.y *
+                    zw = input.look.y *
                         mouse_sensitivity +
                         zw;
                     
-                    zw = input.gamepad_right_stick_axis_delta.y *
+                    zw = input.look_stick.y *
                         mouse_sensitivity*GAMEPAD_STICK_SENSIVITY_MULT +
                         zw;
                 }
@@ -1473,12 +1481,12 @@ impl ObstacleCourseFreeMovementPlayer {
                 }
                 
                 
-                xw = input.mouse_axis.x *
+                xw = input.look.x *
                     mouse_sensitivity +
                     xw;
 
                 
-                xw = input.gamepad_right_stick_axis_delta.x *
+                xw = input.look_stick.x *
                     mouse_sensitivity*-GAMEPAD_STICK_SENSIVITY_MULT +
                     xw;
                 
@@ -1486,22 +1494,22 @@ impl ObstacleCourseFreeMovementPlayer {
             else
             {
                 xz =
-                    input.mouse_axis.x *
+                    input.look.x *
                     mouse_sensitivity +
                     xz;
 
                 yz = (
-                    input.mouse_axis.y *
+                    input.look.y *
                     mouse_sensitivity +
                     yz
                 ).clamp(-PI/2.0, PI/2.0);
 
-                xz = input.gamepad_right_stick_axis_delta.x *
+                xz = input.look_stick.x *
                     mouse_sensitivity*-GAMEPAD_STICK_SENSIVITY_MULT +
                     xz;
 
                 yz = (
-                    input.gamepad_right_stick_axis_delta.y *
+                    input.look_stick.y *
                     mouse_sensitivity*GAMEPAD_STICK_SENSIVITY_MULT +
                     yz
                 ).clamp(-PI/2.0, PI/2.0);
@@ -1509,7 +1517,7 @@ impl ObstacleCourseFreeMovementPlayer {
 
             if self.zw_rotation_enabled
             {
-                zw = input.gamepad_left_stick_axis_delta.y *
+                zw = input.move_stick.y *
                     mouse_sensitivity*GAMEPAD_STICK_SENSIVITY_MULT*0.7 +
                     zw;
                 
@@ -1521,7 +1529,7 @@ impl ObstacleCourseFreeMovementPlayer {
                 zw = zw.lerp(0.0, delta*4.0);
             }
 
-            xw = input.gamepad_left_stick_axis_delta.x *
+            xw = input.move_stick.x *
                 mouse_sensitivity*-GAMEPAD_STICK_SENSIVITY_MULT*0.7 +
                 xw;
 
@@ -1529,22 +1537,22 @@ impl ObstacleCourseFreeMovementPlayer {
         else
         {
             xz =
-                input.mouse_axis.x *
+                input.look.x *
                 mouse_sensitivity +
                 xz;
 
             yz = (
-                input.mouse_axis.y *
+                input.look.y *
                 mouse_sensitivity +
                 yz
             ).clamp(-PI/2.0, PI/2.0);
 
-            xz = input.gamepad_right_stick_axis_delta.x *
+            xz = input.look_stick.x *
                 mouse_sensitivity*-GAMEPAD_STICK_SENSIVITY_MULT +
                 xz;
 
             yz = (
-                input.gamepad_right_stick_axis_delta.y *
+                input.look_stick.y *
                 mouse_sensitivity*GAMEPAD_STICK_SENSIVITY_MULT +
                 yz
             ).clamp(-PI/2.0, PI/2.0);
@@ -1858,13 +1866,13 @@ fn set_right_team_hud(
 
 #[allow(dead_code)] // game content that is not wired into the current maps/modes; kept for later
 fn process_dash(
-input: &ActionsFrameState,
+input: &PlayerInput,
     inner_state: &mut PlayerInnerState,
     _audio_system: Option<&WorldAudio>,
     _delta: f32,
 )
 {
-    if input.jump_w.is_action_just_pressed()
+    if input.jump_w.just_pressed
     {
         inner_state.collider.add_force(inner_state.get_rotation_matrix()*FORWARD * JUMP_Y_SPEED);
 
@@ -1880,7 +1888,7 @@ input: &ActionsFrameState,
 }
 
 pub fn process_player_movement_input(
-    input: &ActionsFrameState,
+    input: &PlayerInput,
     player_doll_input_state: &mut PlayerDollInputState,
     inner_state: &mut PlayerInnerState,
     delta: f32,
@@ -1888,27 +1896,27 @@ pub fn process_player_movement_input(
 {
     let mut movement_vec = Vec4::ZERO;
     
-    if input.move_forward.is_action_pressed() {
+    if input.move_forward.pressed {
 
         movement_vec += FORWARD;
 
         player_doll_input_state.move_forward = true;
     }
 
-    if input.move_backward.is_action_pressed() {
+    if input.move_backward.pressed {
         
         movement_vec += BACKWARD;
 
         player_doll_input_state.move_backward = true;
     }
 
-    if input.move_right.is_action_pressed() {
+    if input.move_right.pressed {
         movement_vec += RIGHT;
 
         player_doll_input_state.move_right = true;
     }
 
-    if input.move_left.is_action_pressed() {
+    if input.move_left.pressed {
         movement_vec += LEFT;
         
         player_doll_input_state.move_left = true;

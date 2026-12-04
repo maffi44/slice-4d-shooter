@@ -1,4 +1,5 @@
 {
+    "input_profile": "input/ctf",
     "level_name" : "test_level",
     "main_shader" : "raymarch_shader_slice_4d",
     "with_upscale" : true,

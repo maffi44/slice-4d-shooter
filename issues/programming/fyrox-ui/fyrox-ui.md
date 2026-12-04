@@ -1,17 +1,18 @@
 # Integrate Fyrox UI for actor-owned world HUDs
 
-- **Status:** Implemented — awaiting author review
+- **Status:** Closed
 - **Priority:** High
-- **Complexity:** Very complex
 - **Created:** 2026-11-24
+- **Closed:** 2026-12-03
+- **Resolution:** Done
 - **Context:** [Design history and verification](fyrox-ui-context.md)
 - **Author review guide:** [Как игровой HUD перешёл на Fyrox UI](fyrox-ui-review.md) · [How the game HUD moved to Fyrox UI](fyrox-ui-review.en.md)
 
 The combined [world pass](../world-render-passes/) and [dynamic texture](../render-resources/) stage demonstrated the scanner and was accepted on 2026-11-28. The [GPU texture probe](../fyrox-ui-gpu-textures/) established that Fyrox images can consume these outputs.
 
-## Review continuation, 2026-12-03
+## Review outcome
 
-[accepted] The integration review remains open while its architectural findings are addressed in [world systems and owner-supplied input](../world-systems-and-input/). [Isolated world construction](../world-systems-and-input/world-construction/) is implemented and awaits author review. When the author accepts the overall refactoring, record the outcome here and close this review together with the parent.
+[accepted] The author accepted the graphical HUD integration and isolated world construction on 2026-12-03. The remaining architecture work is tracked in [world systems and owner-supplied input](../world-systems-and-input/).
 
 ## Goal
 
@@ -32,3 +33,5 @@ The author superseded the headless tree guarantee on 2026-12-03. The November de
 The player HUD, scanner displays, masked bars, score and flags, tutorial, session prompts, alternate player HUDs and minimap use native Fyrox controls. The temporary widget registry and rendering pipelines have been removed. The wgpu backend accepts textured and solid triangles, font atlas pages, linear and radial brushes, scissor and stencil clips and masked fills. Dynamic textures and child images use native Fyrox resource handles.
 
 Review the game in a single window at different scene scales, including overlapping scanner marks during a fade, tutorial toggle, both teams, weapon switching and network status. Current behavior retains the RGBA8 scanner producer and its ordinary opacity fade. Automated checks and comparison results are recorded in the [implementation history](fyrox-ui-context.md). The [architecture reference](../../../docs/engine-architecture.md) documents the caller contract.
+
+The [redraw investigation](../fyrox-ui-redraw/) tracks the cost and caller-visible behavior of blinking, hiding and removing widgets as a separate follow-up.

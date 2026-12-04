@@ -49,8 +49,9 @@ pub(in crate::engine) fn compare_scanners(
     shared
         .input
         .keyboard_event(KeyCode::KeyE, ElementState::Pressed, false);
-    shared.input.update_frame_actions();
     for world in [silent, rendered] {
+        world.input.update_actions_from(shared.input.raw_events());
+        world.input.begin_step(None);
         let id = world.actors.main_actor_id();
         world.messenger.send_command(messenger::Command {
             sender: 0,
@@ -60,19 +61,25 @@ pub(in crate::engine) fn compare_scanners(
             &mut world.actors,
             &world.physics,
             &world.time,
+            &mut world.input,
             &mut world.graphics,
             &mut world.audio,
             shared,
         );
+        // Settle the spawn against the map before placing the contact just beyond
+        // the player surface. Coincident bodies can depenetrate beyond scanner range.
+        world.physics.process_physics(&mut world.actors, 0.0, &mut world.messenger);
         let player = world.actors.get(&id).unwrap();
         let enemy = match player.get_actor_as_controlled().unwrap().get_team() {
             Team::Red => Team::Blue,
             Team::Blue => Team::Red,
         };
+        let mut contact = player.get_transform().clone();
+        contact.increment_position(glam::Vec4::X * (crate::actor::main_player::constants::PLAYER_COLLIDER_RADIUS + 0.3 + 0.05));
         let doll = PlayerDoll::new(
             CONTACT,
             0.3,
-            player.get_transform().clone(),
+            contact,
             true,
             &mut shared.resources,
             enemy,
@@ -88,6 +95,7 @@ pub(in crate::engine) fn compare_scanners(
             &mut world.actors,
             &world.physics,
             &world.time,
+            &mut world.input,
             &mut world.graphics,
             &mut world.audio,
             shared,
@@ -95,12 +103,14 @@ pub(in crate::engine) fn compare_scanners(
         world
             .physics
             .process_physics(&mut world.actors, 0.0, &mut world.messenger);
+        let contact_position = world.actors.get(&CONTACT).unwrap().get_transform().get_position();
         let player = world.actors.get_mut(&id).unwrap();
         let mut context = WorldContext {
             main_actor_id: id,
             messenger: &mut world.messenger,
             physics: &world.physics,
             time: &world.time,
+            input: &world.input,
             graphics: world.graphics.as_mut(),
             audio: world.audio.as_mut(),
         };
@@ -113,7 +123,8 @@ pub(in crate::engine) fn compare_scanners(
         assert!(effects
             .player_projections
             .find_projection(CONTACT)
-            .is_some());
+            .is_some(), "scanner at {:?}, radius {}, contact at {contact_position:?}, dt {}, graphics {}",
+            player.get_transform().get_position(), effects.w_scanner_radius, world.time.delta(),world.graphics.is_some());
         let sent = world
             .messenger
             .queued_broadcast_messages()
@@ -143,11 +154,7 @@ pub(in crate::engine) fn compare_scanners(
             .collect::<Vec<_>>();
         assert_eq!(sent, ["scan", "contact"]);
     }
-    shared
-        .input
-        .keyboard_event(KeyCode::KeyE, ElementState::Released, false);
     shared.input.reset_input();
-    shared.input.update_frame_actions();
 }
 
 pub(in crate::engine) fn check_actor_hud(mut world: World, shared: &mut EngineSharedSystems) {
@@ -221,7 +228,7 @@ pub(in crate::engine) fn check_actor_hud(mut world: World, shared: &mut EngineSh
     shared
         .input
         .keyboard_event(KeyCode::KeyT, ElementState::Pressed, false);
-    shared.input.update_frame_actions();
+    world.input.update_actions_from(shared.input.raw_events());
     world.simulate(shared);
     let ui = world.graphics.as_mut().unwrap().ui.widgets();
     assert!(!ui[score].visibility());
@@ -237,7 +244,7 @@ pub(in crate::engine) fn check_actor_hud(mut world: World, shared: &mut EngineSh
     shared
         .input
         .keyboard_event(KeyCode::KeyH, ElementState::Released, false);
-    shared.input.update_frame_actions();
+    world.input.update_actions_from(shared.input.raw_events());
     world.simulate(shared);
     assert!(world
         .take_outer_world_messages()
@@ -264,7 +271,7 @@ pub(in crate::engine) fn check_actor_hud(mut world: World, shared: &mut EngineSh
         )),
     );
     shared.input.reset_input();
-    shared.input.update_frame_actions();
+    world.input.update_actions_from(shared.input.raw_events());
     world.simulate(shared);
     let title = world.graphics.as_mut().unwrap().ui.widgets()[blue_title]
         .cast_mut::<crate::actor::hud::HudSprite>()
@@ -282,12 +289,12 @@ pub(in crate::engine) fn check_actor_hud(mut world: World, shared: &mut EngineSh
         command_type: messenger::CommandType::RemoveActor(world.actors.main_actor_id()),
     });
     shared.input.reset_input();
-    shared.input.update_frame_actions();
     // Drop the player through Messenger, then dispatch subtree removal without rendering a camera-less world.
     world.messenger.process_messages(
         &mut world.actors,
         &world.physics,
         &world.time,
+        &mut world.input,
         &mut world.graphics,
         &mut world.audio,
         shared,
@@ -382,12 +389,72 @@ pub(in crate::engine) fn nested_view(
         messenger: &mut parent.messenger,
         physics: &parent.physics,
         time: &parent.time,
+        input: &parent.input,
         graphics: parent.graphics.as_mut(),
         audio: parent.audio.as_mut(),
     };
     owner.on_added_to_world(&mut context, shared);
     owner.tick(&mut context, shared);
     owner.child.take().unwrap()
+}
+
+/// The synthetic hit and image crop stand in for the presenting actor's screen geometry.
+pub(in crate::engine) fn tick_screen_owner(
+    parent: &mut World,
+    screen: World,
+    displayed: crate::engine::shared_systems::render::WorldOutputInfo,
+    shared: &mut EngineSharedSystems,
+) -> World {
+    use crate::engine::transform::Transform;
+    use input::{ButtonAction, ButtonEventKind, UiInput};
+    use winit::event::MouseButton;
+
+    struct ScreenOwner {
+        transform: Transform,
+        screen: World,
+        fire: ButtonAction,
+        displayed: crate::engine::shared_systems::render::WorldOutputInfo,
+    }
+    impl Actor for ScreenOwner {
+        fn get_transform(&self) -> &Transform { &self.transform }
+        fn get_mut_transform(&mut self) -> &mut Transform { &mut self.transform }
+        fn get_id(&self) -> Option<ActorID> { Some(42) }
+        fn set_id(&mut self, _: ActorID) {}
+        fn tick(&mut self, world: &mut WorldContext, shared: &mut EngineSharedSystems) {
+            let origin = glam::Vec2::new(100.,50.);
+            let size = glam::Vec2::new(240.,90.);
+            let hit = glam::Vec2::new(160.,95.);
+            let local = (hit - origin) / size;
+            let uv = glam::Vec2::new(0.625,0.25) + local * glam::Vec2::new(-0.5,0.5);
+            let input = self.screen.input_mut();
+            input.set_cursor_enabled(true);
+            input.set_cursor_position_on_output(uv, self.displayed);
+            for event in world.input.button_events().iter().filter(|e| e.action == self.fire) {
+                let state = match event.kind {
+                    ButtonEventKind::Pressed => ElementState::Pressed,
+                    ButtonEventKind::Released => ElementState::Released,
+                };
+                input.cursor_button(MouseButton::Left,state);
+            }
+            input.feed_ui(shared.input.raw_events(), UiInput::WithoutPointer);
+            self.screen.simulate(shared);
+            if self.screen.has_keyboard_focus() {
+                shared.input.request_window_ime();
+            }
+        }
+    }
+    let fire = parent.input.actions().require_button("fire").unwrap();
+    parent.input.press(fire);
+    parent.input.release(fire);
+    parent.simulate(shared);
+    let mut owner = ScreenOwner { transform: Transform::new(), screen, fire, displayed };
+    let mut context = WorldContext {
+        main_actor_id: parent.actors.main_actor_id(), messenger: &mut parent.messenger,
+        physics: &parent.physics, time: &parent.time, input: &parent.input,
+        graphics: parent.graphics.as_mut(), audio: parent.audio.as_mut(),
+    };
+    owner.tick(&mut context,shared);
+    owner.screen
 }
 
 #[test]
@@ -438,11 +505,12 @@ pub(in crate::engine) fn check_alternative_cameras(
     for dependency in dependencies {
         shared.runtime.block_on(dependency).unwrap();
     }
-    for (camera, display) in cameras.into_iter().zip([
+    for (mut camera, display) in cameras.into_iter().zip([
         Some(("XwzMinimap", 512)),
         Some(("LeftScannerDisplayRed", 256)),
         None,
     ]) {
+        camera.bind_actions(&map.actions).unwrap();
         let mut world = World::activate(
             map,
             camera,

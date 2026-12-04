@@ -8,7 +8,11 @@ Slice local changes to the published graphical interface:
 - lib.rs and widget.rs invalidate OnChanges draw data for inherited opacity
   and enabled state. The game clears need_render after publishing its HUD packet.
 - lib.rs exposes keyboard focus and handles background presses and focus loss
-  for window input routing, popup dismissal and drag-preview cleanup.
+  for input routing, popup dismissal and drag-preview cleanup. Independent
+  pointer cancellation reaches captured controls. button.rs stops hold repeats,
+  text_box.rs ends drag-selection and scroll_bar.rs ends thumb dragging.
+  Keyboard focus survives pointer cancellation. A caller
+  can refresh hit geometry for the extent of a displayed child image.
 - image.rs measures native images from their aspect ratio and invalidates
   layout on texture replacement or resize. draw.rs carries the measured extent
   in image commands so the renderer can keep the matching child-world output.

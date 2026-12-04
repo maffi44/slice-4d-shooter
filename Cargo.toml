@@ -24,7 +24,7 @@ version = "0.5.10"
 
 net_protocol = { path = "net_protocol" }
 env_logger = "0.11"
-winit = "0.30"
+winit = { version = "0.30", features = ["serde"] }
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "vulkan", "dx12", "metal", "wgsl"] }
 bytemuck = { version = "1.25", features = [ "derive" ] }
 tokio = { version = "1.54", features = ["fs", "sync", "time", "macros", "rt-multi-thread"] }
@@ -45,7 +45,7 @@ dirs = "7.0"
 getrandom = "0.4"
 matchbox_socket = "0.15.0"
 opener = "0.9"
-gilrs = "0.11"
+gilrs = { version = "0.11", features = ["serde-serialize"] }
 
 [target.'cfg(windows)'.dependencies]
 libloading = "0.9"

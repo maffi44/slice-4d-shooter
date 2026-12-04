@@ -1,6 +1,7 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
+use crate::actor::main_player::input::PlayerInput;
 use crate::actor::hud::{HudPart, HudView};
 use crate::engine::world::audio::WorldAudio;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
@@ -36,7 +37,6 @@ use crate::{
             CommandType,
             Messenger,
         },
-        shared_systems::input::ActionsFrameState,
         world::physics::PhysicsSystem,
         shared_systems::render::ChildVisualElement,
 
@@ -333,7 +333,7 @@ impl Device for HoleGun {
             &mut self,
             _player_id: ActorID,
             _player: &mut PlayerInnerState,
-            _input: &ActionsFrameState,
+            _input: &PlayerInput,
             _physic_system: &PhysicsSystem,
             _audio_system: Option<&WorldAudio>,
             _ui_system: &mut Option<HudView>,
@@ -348,7 +348,7 @@ impl Device for HoleGun {
         player_id: ActorID,
         player: &mut PlayerInnerState,
         screen_effects: &mut PlayerScreenEffects,
-        input: &ActionsFrameState,
+        input: &PlayerInput,
         physic_system: &PhysicsSystem,
         audio_system: Option<&WorldAudio>,
         ui_system: &mut Option<HudView>,
@@ -361,7 +361,7 @@ impl Device for HoleGun {
             Team::Blue => HOLE_GUN_BLUE_COLOR,
         };
 
-        if input.first_mouse.is_action_pressed() {
+        if input.fire.pressed || input.fire.just_pressed {
 
             if self.energy < ENERGY_SHOT_COST {
 
@@ -482,8 +482,8 @@ impl Device for HoleGun {
 
             }
 
-        } else {
-
+        }
+        if !input.fire.pressed {
             self.shooted_on_this_charge = false;
 
             if self.is_charging {
@@ -528,9 +528,9 @@ impl Device for HoleGun {
                 self.is_charging = false;
             }
 
-            self.energy += delta*self.energy_gun_restoring_speed;
-
-            self.energy = self.energy.clamp(0.0, MAX_ENERGY);
+            if !input.fire.just_pressed {
+                self.energy = (self.energy + delta * self.energy_gun_restoring_speed).clamp(0.0, MAX_ENERGY);
+            }
         }
 
         if let Some(ui_system) = ui_system {
@@ -547,7 +547,7 @@ impl Device for HoleGun {
             &mut self,
             _player_id: ActorID,
             _player: &mut PlayerInnerState,
-            _input: &ActionsFrameState,
+            _input: &PlayerInput,
             _physic_system: &PhysicsSystem,
             _audio_system: Option<&WorldAudio>,
             _ui_system: &mut Option<HudView>,
@@ -663,7 +663,7 @@ impl Device for HoleGun {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winit::event::{ElementState, MouseButton};
+    use winit::event::ElementState;
 
     #[test]
     fn releasing_charge_fires_without_audio_or_hud() {
@@ -675,13 +675,12 @@ mod tests {
         let physics = PhysicsSystem::new(&descriptor);
         let mut messenger = Messenger::new();
         for state in [ElementState::Pressed, ElementState::Released] {
-            shared.input.set_mouse_button_input(&MouseButton::Left, &state);
-            shared.input.update_frame_actions();
-            gun.process_input(7, &mut player, &mut effects, shared.input.actions(), &physics, None,
+            let mut input = PlayerInput::default();
+            input.fire.pressed = state.is_pressed();
+            gun.process_input(7, &mut player, &mut effects, &input, &physics, None,
                 &mut None, &mut messenger, 0.1);
             assert!(gun.charging_sound.is_none());
             assert_eq!(gun.is_charging, state == ElementState::Pressed);
-            shared.input.reset_input();
         }
         assert_eq!(gun.current_shot_charging_energy, 0.);
         assert!(gun.visual_element.volume_areas.as_ref().unwrap().is_empty());

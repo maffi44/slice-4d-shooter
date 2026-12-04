@@ -1,9 +1,10 @@
 # Construct worlds with different systems from one loaded descriptor
 
-- **Status:** Implemented — awaiting author review
+- **Status:** Closed
 - **Priority:** High
-- **Complexity:** Complex
 - **Created:** 2026-12-02
+- **Closed:** 2026-12-03
+- **Resolution:** Done
 - **Parent:** [Parent task](../)
 - **Design context:** [World systems and owner-supplied input](../../)
 

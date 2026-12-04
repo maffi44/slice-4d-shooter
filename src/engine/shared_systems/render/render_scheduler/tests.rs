@@ -132,6 +132,15 @@ fn offscreen_worlds_and_dynamic_images() {
     std::fs::write(&bad_map, serde_json::to_vec(&json).unwrap()).unwrap();
     let failure = shared.runtime.block_on(shared.resources.load::<WorldResource>(bad_map.to_str().unwrap(), Retention::WhileUsed)).unwrap_err();
     assert!(format!("{failure:?}").contains("absent.png"));
+    json["visual_settings_of_environment"]["sky_box"] = descriptor.skybox.path.clone().into();
+    json["main_actor"] = serde_json::json!({"fixed_camera": {}});
+    json["actors"] = serde_json::json!([]);
+    json.as_object_mut().unwrap().remove("input_profile");
+    let screen_map = fixture.join("screen.json");
+    std::fs::write(&screen_map,serde_json::to_vec(&json).unwrap()).unwrap();
+    let screen_resource = shared.runtime.block_on(shared.resources.load::<WorldResource>(
+        screen_map.to_str().unwrap(), Retention::WhileUsed)).unwrap();
+    let screen_descriptor = screen_resource.data_ref().0.clone().unwrap();
     std::fs::remove_dir_all(fixture).unwrap();
 
     let child = variant.construct_world(
@@ -365,7 +374,7 @@ fn offscreen_worlds_and_dynamic_images() {
         shared
             .input
             .keyboard_event(KeyCode::KeyT, ElementState::Pressed, false);
-        shared.input.update_frame_actions();
+        parent.input_mut().update_actions_from(shared.input.raw_events());
         parent.simulate(&mut shared);
         shared.input.reset_input();
         shared
@@ -460,7 +469,6 @@ fn offscreen_worlds_and_dynamic_images() {
     super::super::fyrox_hud::tests::check_packet_replacement(&gpu);
     check_scanner_fade(&gpu, &mut slots, &mut frame, &present);
     shared.input.reset_input();
-    shared.input.update_frame_actions();
     let graphical_child = crate::engine::world::construction_tests::nested_view(
         &mut simulation, config, &mut shared,
     );
@@ -469,6 +477,72 @@ fn offscreen_worlds_and_dynamic_images() {
 
     crate::engine::world::construction_tests::check_alternative_cameras(&descriptor, Some(config), &system, &mut shared);
 
+    // Present a UI-only child, then route a synthetic screen hit against the displayed
+    // generation while the child has already laid out the newly requested resolution.
+    inbox.try_iter().for_each(drop);
+    let mut screen = screen_descriptor.construct_world(WorldConfig {
+        graphics: Some(WorldRenderConfig { resolution: UVec2::new(640,360), scale: 1., ..config }),
+        audio: None,
+    }, &mut shared).unwrap();
+    let field = fyrox_ui::text_box::TextBoxBuilder::new(WidgetBuilder::new()
+        .with_width(48.).with_height(24.).with_desired_position(fyrox_core::algebra::Vector2::new(300.,170.)))
+        .build(&mut screen.ui_mut().unwrap().widgets().build_ctx());
+    let button = fyrox_ui::button::ButtonBuilder::new(WidgetBuilder::new()
+        .with_width(40.).with_height(30.).with_desired_position(fyrox_core::algebra::Vector2::new(20.,20.)))
+        .build(&mut screen.ui_mut().unwrap().widgets().build_ctx());
+    screen.simulate(&mut shared);
+    let mut screen_slots = Vec::new();
+    for message in inbox.try_iter() {
+        match message {
+            RenderLoopMessage::RegisterWorld(slot) => screen_slots.push(slot),
+            RenderLoopMessage::Publish(_, plan) => screen_slots[0].plan = Some(plan),
+            _ => unreachable!(),
+        }
+    }
+    // The test exercises the output target and UI picking; reuse the flat scene draw
+    // from the pixel comparison so the software adapter can render 640 x 360 cheaply.
+    Arc::get_mut(screen_slots[0].plan.as_mut().unwrap()).unwrap().scene =
+        slots[0].plan.as_ref().unwrap().scene.clone();
+    frame(&mut screen_slots);
+    let displayed = screen.output_info().unwrap();
+    assert_eq!(displayed.size, UVec2::new(640,360));
+    screen.set_render_rate(0);
+    screen.set_output_resolution(UVec2::new(320,180));
+    screen.simulate(&mut shared);
+    frame(&mut screen_slots);
+    assert_eq!(screen.output_info(),Some(displayed));
+    use winit::{dpi::PhysicalSize, event::{Ime,MouseButton,WindowEvent}};
+    let size = PhysicalSize::new(800,600);
+    shared.input.reset_input();
+    shared.input.window_event(&WindowEvent::Ime(Ime::Commit("А".into())), size);
+    shared.input.window_event(&WindowEvent::CursorMoved {
+        device_id: winit::event::DeviceId::dummy(), position: winit::dpi::PhysicalPosition::new(1.,1.),
+    }, size);
+    shared.input.window_event(&WindowEvent::Ime(Ime::Commit("Б".into())), size);
+    let mut screen = crate::engine::world::construction_tests::tick_screen_owner(
+        &mut simulation, screen, displayed, &mut shared,
+    );
+    assert!(screen.has_keyboard_focus());
+    assert!(shared.input.window_ime_requested);
+    let ui = screen.ui_mut().unwrap().widgets();
+    assert_eq!(ui.cursor_position(), fyrox_core::algebra::Vector2::new(320.,180.));
+    assert_eq!(ui[field].text(),"АБ");
+    assert_eq!(ui.screen_size(),fyrox_core::algebra::Vector2::new(320.,180.));
+    screen.simulate(&mut shared);
+    assert_eq!(screen.ui_mut().unwrap().widgets()[field].text(),"АБ");
+    let input = screen.input_mut();
+    input.set_cursor_position_on_output(glam::Vec2::new(32.,30.) / displayed.size.as_vec2(),displayed);
+    input.cursor_button(MouseButton::Left,ElementState::Pressed);
+    input.cursor_button(MouseButton::Left,ElementState::Released);
+    screen.simulate(&mut shared);
+    let clicks = |screen: &mut crate::engine::world::World| screen.ui_mut().unwrap().events().iter().filter(|m|
+        m.destination() == button.to_base::<fyrox_ui::UiNode>() && matches!(m.data(),Some(fyrox_ui::button::ButtonMessage::Click))).count();
+    assert_eq!(clicks(&mut screen),1);
+    screen.simulate(&mut shared);
+    assert_eq!(clicks(&mut screen),0);
+    shared.input.reset_input();
+    assert!(!shared.input.window_ime_requested);
+    drop(screen);
     // Exercise presentation at the Engine replacement boundary as well.
     drop(parent);
     let mut engine = crate::engine::Engine::new(crate::engine::LoadedEngine {

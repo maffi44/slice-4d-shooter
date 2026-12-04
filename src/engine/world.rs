@@ -6,6 +6,8 @@
 pub mod static_object;
 pub mod world_descriptor;
 pub mod actors;
+pub mod input;
+use input::WorldInput;
 pub mod messenger;
 pub mod time;
 pub mod physics;
@@ -43,6 +45,7 @@ use self::{
 /// simulate them (`simulate(shared)` inside their own `tick`). The Engine doesn't track worlds.
 pub struct World
 {
+    input: WorldInput,
     actors: Actors,
     messenger: Messenger,
     physics: PhysicsSystem,
@@ -109,6 +112,7 @@ pub struct WorldRenderConfig
 /// The per-world part passed to actor callbacks (together with `&mut EngineSharedSystems`).
 pub struct WorldContext<'a>
 {
+    pub input: &'a WorldInput,
     pub messenger: &'a mut Messenger,
     pub graphics: Option<&'a mut WorldGraphics>,
     pub audio: Option<&'a mut WorldAudio>,
@@ -125,7 +129,6 @@ pub enum OuterWorldMessage
 {
     /// Close the application. Root: the engine exits. Nested: the owner may forward it outward.
     QuitApplication,
-    CaptureCursor,
     AdjustOutputScale(f32),
     ToggleShadows,
     AdjustMouseSensitivity(f32),
@@ -177,6 +180,7 @@ impl World
         ));
 
         let mut world = World {
+            input: WorldInput::new(descriptor.actions.clone(), descriptor.input_origin.clone(), graphics.is_some()),
             actors: Actors::new(),
             messenger: Messenger::new(),
             physics,
@@ -185,24 +189,38 @@ impl World
             audio,
         };
 
-        world.messenger.add_main_actor(main_actor, &mut world.actors, &world.physics, &world.time, &mut world.graphics, &mut world.audio, shared);
-        world.messenger.add_actors(actors, &mut world.actors, &world.physics, &world.time, &mut world.graphics, &mut world.audio, shared);
-        world.messenger.start_world(&mut world.actors, &world.physics, &world.time, &mut world.graphics, &mut world.audio, shared);
-        world.messenger.process_messages(&mut world.actors, &world.physics, &world.time, &mut world.graphics, &mut world.audio, shared);
+        world.messenger.add_main_actor(main_actor, &mut world.actors, &world.physics, &world.time, &world.input, &mut world.graphics, &mut world.audio, shared);
+        world.messenger.add_actors(actors, &mut world.actors, &world.physics, &world.time, &world.input, &mut world.graphics, &mut world.audio, shared);
+        world.messenger.start_world(&mut world.actors, &world.physics, &world.time, &world.input, &mut world.graphics, &mut world.audio, shared);
+        world.messenger.process_messages(&mut world.actors, &world.physics, &world.time, &mut world.input, &mut world.graphics, &mut world.audio, shared);
 
         world.update_graphics(shared, 0.0);
         world
     }
 
 
+    pub fn input(&self) -> &WorldInput { &self.input }
+
+    pub fn input_mut(&mut self) -> &mut WorldInput { &mut self.input }
+
+    /// Let the owner populate a graphical child with interactive controls.
+    #[allow(dead_code)] // Embedded view API, covered by the offscreen regression.
+    pub fn ui_mut(&mut self) -> Option<&mut UISystem> { self.graphics.as_mut().map(|g| &mut g.ui) }
+
+    /// Whether the child UI currently routes keys to a widget.
+    pub fn has_keyboard_focus(&self) -> bool {
+        self.graphics.as_ref().is_some_and(|g| g.ui.has_keyboard_focus())
+    }
+
     /// One full tick of this world: actors, messages, physics, messages, render data.
     pub fn simulate(&mut self, shared: &mut EngineSharedSystems)
     {
         self.time.begin_simulate(&shared.time);
-        if let Some(graphics) = &mut self.graphics { graphics.ui.dispatch(); }
+        self.input.begin_step(self.graphics.as_mut().map(|g| &mut g.ui));
 
         {
             let mut world = WorldContext {
+                input: &self.input,
                 main_actor_id: self.actors.main_actor_id(),
                 messenger: &mut self.messenger,
                 physics: &self.physics,
@@ -217,11 +235,11 @@ impl World
             }
         }
 
-        self.messenger.process_messages(&mut self.actors, &self.physics, &self.time, &mut self.graphics, &mut self.audio, shared);
+        self.messenger.process_messages(&mut self.actors, &self.physics, &self.time, &mut self.input, &mut self.graphics, &mut self.audio, shared);
 
         self.physics.process_physics(&mut self.actors, self.time.delta(), &mut self.messenger);
 
-        self.messenger.process_messages(&mut self.actors, &self.physics, &self.time, &mut self.graphics, &mut self.audio, shared);
+        self.messenger.process_messages(&mut self.actors, &self.physics, &self.time, &mut self.input, &mut self.graphics, &mut self.audio, shared);
 
         self.update_graphics(shared, self.time.delta());
     }

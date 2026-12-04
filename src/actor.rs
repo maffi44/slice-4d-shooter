@@ -26,6 +26,7 @@ pub mod player_for_2d_3d_example;
 pub mod shotgun_shot_source;
 pub mod shotgun_laser_shot;
 pub mod observer;
+pub mod fixed_camera;
 pub mod obstaclesgun_shot;
 pub mod obstacle_course_free_movement_player;
 pub mod triggering_wandering_actor;
@@ -74,6 +75,9 @@ pub type ActorID = u128;
 /// Each callback receives the actor's world (messenger, physics, time, optional graphics and
 /// audio) and shared host systems such as resources, input, network and settings.
 pub trait Actor {
+    /// Resolve this actor's gameplay inputs before insertion and lifecycle callbacks.
+    fn bind_actions(&mut self, _profile: &crate::engine::world::input::ActionProfile) -> Result<(), String> { Ok(()) }
+
 
     fn get_actor_as_controlled(&self) -> Option<&dyn ControlledActor>
     {
@@ -180,6 +184,14 @@ macro_rules! actor_wrapper {
         }
 
         impl Actor for ActorWrapper {
+            fn bind_actions(&mut self, profile: &crate::engine::world::input::ActionProfile) -> Result<(), String> {
+                match self {
+                    $( ActorWrapper::$variant(actor) => actor.bind_actions(profile)
+                        .map_err(|e| format!("{}: {e}", stringify!($variant))), )*
+                    $( ActorWrapper::$marker => unreachable!(stringify!($marker)), )*
+                }
+            }
+
 
             fn get_actor_as_controlled(&self) -> Option<&dyn ControlledActor>
             {
@@ -292,6 +304,7 @@ macro_rules! actor_wrapper {
 actor_wrapper! {
     actors {
         MainPlayer(MainPlayer),
+        FixedCamera(fixed_camera::FixedCamera),
         #[allow(dead_code)] // game content that is not wired into the current maps/modes; kept for later
         PlayerFor2d3dExample(PlayerFor2d3dExample),
         WonderingActor(WanderingActor),

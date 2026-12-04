@@ -13,6 +13,7 @@ const _: &[&str] = &[
     crate::embedded_asset!("sky_boxes/star_sky/star_sky_bottom4.png"),
     crate::embedded_asset!("sky_boxes/star_sky/star_sky_front5.png"),
     crate::embedded_asset!("sky_boxes/star_sky/star_sky_back6.png"),
+    crate::embedded_asset!("input/ctf.input"),
     crate::embedded_asset!("maps/capture_the_flag_map.json"),
 ];
 

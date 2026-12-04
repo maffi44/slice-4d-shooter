@@ -300,7 +300,11 @@ impl KinematicCollider {
 
             let collide_translation =  new_pos - position;
 
-            self.current_velocity += collide_translation * 1.0/delta;
+            // Two world substeps can share a host timestamp. Resolve penetration
+            // geometrically without deriving a velocity from a zero interval.
+            if delta > 0.0 {
+                self.current_velocity += collide_translation / delta;
+            }
 
             position = new_pos;
         }

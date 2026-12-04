@@ -177,3 +177,7 @@ if let Some(audio) = world.audio.as_deref_mut() {
 - `cargo test --workspace --locked --no-fail-fast` дал 3 успешных теста протокола и по 46 успешных тестов в каждом клиенте. Все 51 падение произошли при открытии локального сокета с `PermissionDenied` (по 9 в трёх клиентах и 24 в Matchbox). Отдельный прогон трёх клиентов с `--skip engine::shared_systems::net::tests` прошёл.
 - Оба теста, помеченные `#[ignore]`, прошли при отдельном запуске клиента без автообновления. `offscreen_worlds_and_dynamic_images` проверил композиции миров, вложенное представление и замену корня на Vulkan llvmpipe. `dropping_audio_host_releases_alsa_output_thread` проверил освобождение потока на виртуальном выходе ALSA.
 - Release-клиент с `--headless -l capture_the_flag_map` дошёл до `engine: ready` и был остановлен тайм-аутом 10 с. Для всех запусков использован адрес loopback с пустым списком ICE. Оба оконных запуска CTF остановились на `XOpenDisplayFailed`. Windows GNU bins не удалось проверить из-за недоступного DNS для static.crates.io и отсутствия clipboard-win 5.4.3 в локальном кеше.
+
+## 2026-12-04 — Закрытие ревью
+
+[accepted] Автор подтвердил, что 3 декабря принял создание изолированных экземпляров мира и исправления по ревью.

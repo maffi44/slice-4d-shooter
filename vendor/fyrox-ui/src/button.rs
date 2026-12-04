@@ -195,6 +195,10 @@ impl Control for Button {
                         message.set_handled(true);
                         self.repeat_timer.replace(None);
                     }
+                    WidgetMessage::PointerCancelled | WidgetMessage::TouchCancelled { .. } => {
+                        self.repeat_timer.replace(None);
+                        ui.release_mouse_capture();
+                    }
                     WidgetMessage::KeyDown(key_code) => {
                         if !message.handled()
                             && (*key_code == KeyCode::Enter

@@ -189,9 +189,9 @@ The client builds only native graphics backends. Passing `-b webgpu` prints the 
 
 Both `-l` and in-game transitions prefer local map JSON over the bundled map of the same name. For example, launch `-l capture_the_flag_map` with a `capture_the_flag_map.json` in the working directory to try a local override. A broken override reports its file path. The [architecture reference](docs/engine-architecture.md#levels--assets) lists the remaining search locations.
 
-The client bundles one supported level, `capture_the_flag_map`. Earlier level files are preserved under `src/assets/maps/old_maps_archive/`.
+The client bundles one supported level, `capture_the_flag_map`. Earlier level files are preserved under `src/assets/maps/old_maps_archive/`. Local maps using the CTF player or settings controller need `"input_profile": "input/ctf"` at the map root. Maps can define their own actions and bindings. [World input](docs/engine-architecture.md#world-input)
 
-`J`/`K` lower/raise mouse sensitivity, and `N`/`M` lower/raise volume. In the CTF demo, `Esc` exits the game. `Enter` or a left click captures the cursor in the fullscreen window.
+`J`/`K` lower/raise mouse sensitivity, and `N`/`M` lower/raise volume. A tap changes one step, holding the key changes continuously, and releasing saves the setting. CTF captures the cursor when its fullscreen window gains focus, including when you return after Alt+Tab. `Enter` or a left click requests capture again. `Esc` exits.
 
 Your settings (mouse sensitivity, volume, render resolution, shadows, target render frame rate) are saved in `user_settings.json` in the platform config directory (`~/.config/slice4d/` on Linux, `%APPDATA%\Slice4D\` on Windows, `~/Library/Application Support/Slice4D/` on macOS), or next to the executable if a `user_settings.json` is placed there.
 

@@ -1,6 +1,8 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
+use crate::actor::main_player::input::{PlayerInput, ObserverActions};
+use crate::engine::world::input::ActionProfile;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
 use fyrox_sound::buffer::SoundBufferResource;
 use crate::actor::main_player::constants::*;
@@ -23,7 +25,7 @@ use crate::{
         SpecificActorMessage
     },
     engine::{
-        shared_systems::input::ActionsFrameState, world::physics::{
+        world::physics::{
             colliders_container::PhysicalElement,
             kinematic_collider::KinematicColliderMessage
         }, shared_systems::render::camera::Camera
@@ -40,6 +42,7 @@ use super::{
 
 
 pub struct Observer {
+    actions: Option<ObserverActions>,
     player_respawned_sound: SoundBufferResource,
 
 
@@ -54,6 +57,10 @@ pub struct Observer {
 }
 
 impl Actor for Observer {
+    fn bind_actions(&mut self, profile: &ActionProfile) -> Result<(), String> {
+        self.actions = Some(ObserverActions::bind(profile)?);
+        Ok(())
+    }
 
     fn get_actor_as_controlled(&self) -> Option<&dyn ControlledActor> {
         Some(self)
@@ -290,12 +297,10 @@ impl Actor for Observer {
         world: &mut WorldContext,
         shared: &mut EngineSharedSystems,
     ) {
+        let input = self.actions.as_ref().expect("attached player actions").read(world);
         let delta = world.time.delta();
         let _messenger = &mut *world.messenger;
         let audio_system = world.audio.as_deref();
-
-
-        let input = shared.input.actions().clone();
 
         let mut player_doll_input_state = PlayerDollInputState {
             move_forward: false,
@@ -315,7 +320,7 @@ impl Actor for Observer {
             delta
         );
 
-        if input.w_scanner.is_action_just_pressed()
+        if input.w_scanner.just_pressed
         {
             self.free_movement_is_enabled = !self.free_movement_is_enabled; 
         }
@@ -391,34 +396,34 @@ impl Actor for Observer {
 }
 
 fn process_free_movement_input(
-    input: &ActionsFrameState,
+    input: &PlayerInput,
     inner_state: &mut PlayerInnerState,
     _delta: f32,
 )
 {
     let mut movement_vec = Vec4::ZERO;
     
-    if input.move_forward.is_action_pressed() {
+    if input.move_forward.pressed {
         movement_vec += FORWARD;
     }
 
-    if input.move_backward.is_action_pressed() {
+    if input.move_backward.pressed {
         movement_vec += BACKWARD;
     }
 
-    if input.move_right.is_action_pressed() {
+    if input.move_right.pressed {
         movement_vec += RIGHT;
     }
 
-    if input.move_left.is_action_pressed() {
+    if input.move_left.pressed {
         movement_vec += LEFT;
     }
 
-    if input.jump.is_action_pressed() {
+    if input.jump.pressed {
         movement_vec += W_DOWN;
     }
 
-    if input.jump_w.is_action_pressed() {
+    if input.jump_w.pressed {
         movement_vec += W_UP;
     }
 
@@ -474,6 +479,7 @@ impl Observer {
         
         
         Observer {
+            actions: None,
             player_respawned_sound: resources.load(
                 crate::embedded_asset!("sounds/player_respawned.wav"), Retention::Session,
             ),

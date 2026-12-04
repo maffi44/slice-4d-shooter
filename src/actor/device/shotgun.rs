@@ -1,6 +1,7 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
+use crate::actor::main_player::input::PlayerInput;
 use crate::actor::hud::{HudPart, HudView};
 use crate::engine::world::audio::WorldAudio;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
@@ -24,7 +25,6 @@ use crate::{
             CommandType,
             Messenger
         },
-        shared_systems::input::ActionsFrameState,
         world::physics::PhysicsSystem,
         shared_systems::render::ChildVisualElement,
 
@@ -192,14 +192,14 @@ impl Device for Shotgun {
         player_id: ActorID,
         player: &mut PlayerInnerState,
         screen_effects: &mut PlayerScreenEffects,
-        input: &ActionsFrameState,
+        input: &PlayerInput,
         physic_system: &PhysicsSystem,
         audio_system: Option<&WorldAudio>,
         ui_system: &mut Option<HudView>,
         messenger: &mut Messenger,
         delta: f32,
     ) {
-        if input.first_mouse.is_action_pressed() {
+        if input.fire.pressed || input.fire.just_pressed {
             if self.temperature <= MAX_TEMPERTURE_FOR_SHOOT
             {
                 self.shoot(
@@ -235,7 +235,7 @@ impl Device for Shotgun {
             &mut self,
             _player_id: ActorID,
             _player: &mut PlayerInnerState,
-            _input: &ActionsFrameState,
+            _input: &PlayerInput,
             _physic_system: &PhysicsSystem,
             _audio_system: Option<&WorldAudio>,
             _ui_system: &mut Option<HudView>,
@@ -249,7 +249,7 @@ impl Device for Shotgun {
             &mut self,
             _player_id: ActorID,
             player: &mut PlayerInnerState,
-            _input: &ActionsFrameState,
+            _input: &PlayerInput,
             _physic_system: &PhysicsSystem,
             _audio_system: Option<&WorldAudio>,
             ui_system: &mut Option<HudView>,

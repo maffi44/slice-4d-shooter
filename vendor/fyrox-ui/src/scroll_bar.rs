@@ -346,6 +346,10 @@ impl Control for ScrollBar {
                         ui.release_mouse_capture();
                         message.set_handled(true);
                     }
+                    WidgetMessage::PointerCancelled => {
+                        self.is_dragging = false;
+                        message.set_handled(true);
+                    }
                     WidgetMessage::MouseMove { pos: mouse_pos, .. } => {
                         if self.indicator.is_some() {
                             let indicator_canvas = &ui[*self.indicator_canvas];

@@ -136,6 +136,7 @@ pub struct SessionController
     observer_mode: bool,
 
     /// The game-session networking (formerly in NetSystem).
+    connect_to_server: Option<crate::engine::world::input::ButtonAction>,
     net: NetSession,
     it_is_2d_3d_example: bool,
 }
@@ -180,6 +181,7 @@ impl SessionController
             // temp
             observer_mode: false,
 
+            connect_to_server: None,
             net: NetSession::new(),
             it_is_2d_3d_example,
         };
@@ -277,6 +279,10 @@ impl SessionController
 
 impl Actor for SessionController
 {
+    fn bind_actions(&mut self, profile: &crate::engine::world::input::ActionProfile) -> Result<(),String> {
+        self.connect_to_server = Some(profile.require_button("connect_to_server")?);
+        Ok(())
+    }
     fn on_added_to_world(&mut self, world: &mut WorldContext, _: &mut EngineSharedSystems) {
         self.hud.attach(world.graphics.as_deref_mut().map(|g| g.ui.widgets()), "Match HUD", 1);
     }
@@ -385,6 +391,8 @@ impl Actor for SessionController
         );
 
         self.net.tick(
+            world.input.just_pressed(self.connect_to_server.expect("attached session actions"))
+                && !world.graphics.as_deref().is_some_and(|g| g.ui.has_keyboard_focus()),
             &self.hud,
             self.id.expect("SessionController have not ActorID"),
             self.it_is_2d_3d_example,

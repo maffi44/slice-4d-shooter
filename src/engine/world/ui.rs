@@ -6,6 +6,12 @@ mod input;
 #[derive(Default)]
 pub struct UISystem {
     widgets: Option<Box<fyrox_ui::UserInterface>>,
+    pointer_device: Option<winit::event::DeviceId>,
+    pointer_buttons: Vec<winit::event::MouseButton>,
+    keyboards: Vec<winit::event::DeviceId>,
+    keys: Vec<(winit::event::DeviceId, winit::keyboard::PhysicalKey)>,
+    touches: Vec<(winit::event::DeviceId, u64)>,
+    completed_events: Option<usize>,
     events: Vec<fyrox_ui::message::UiMessage>,
 }
 
@@ -22,7 +28,15 @@ impl UISystem {
     /// Widget notifications delivered to actors in this tick, in Fyrox queue order.
     #[allow(dead_code)] // Interactive actors inspect messages addressed to their owned handles.
     pub fn events(&self) -> &[fyrox_ui::message::UiMessage] {
-        &self.events
+        &self.events[..self.completed_events.unwrap_or(self.events.len())]
+    }
+
+    /// Retain notifications produced after the previous actor phase for the next one.
+    pub(super) fn begin_input(&mut self) {
+        if let Some(delivered) = self.completed_events.take() {
+            self.events.drain(..delivered);
+        }
+        self.dispatch();
     }
 
     pub(super) fn dispatch(&mut self) {
@@ -47,7 +61,7 @@ impl UISystem {
         render: &mut super::render::WorldRenderSystem,
         dt: f32,
     ) {
-        self.events.clear();
+        self.completed_events = Some(self.events.len());
         self.dispatch();
         let Some(ui) = self.widgets.as_deref_mut() else {
             return;

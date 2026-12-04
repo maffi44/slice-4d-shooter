@@ -206,3 +206,7 @@ The migration removed the headless widget tree and its vendor patches. The nativ
 ## 2026-12-03 — Pending fonts in a graphical editor
 
 A graphical TextBox on 7ef0538 reversed Cyrillic input while its font was loading. The patch preserves logical character ranges until glyphs can be measured and remaps the caret and selection after wrapping. The [optional UI review](../world-systems-and-input/world-construction/optional-world-ui/) records the reproduction, fix and regression. The overall integration awaits author review.
+
+## 2026-12-04 — Закрытие ревью
+
+[accepted] Автор подтвердил, что ревью интеграции Fyrox UI завершилось 3 декабря. Дальнейшие архитектурные задачи учитываются в [задаче систем мира](../world-systems-and-input/).

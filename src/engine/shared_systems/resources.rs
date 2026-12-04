@@ -36,7 +36,49 @@ use fyrox_sound::buffer::{DataSource, SoundBuffer};
 use fyrox_ui::texture::{Texture, TextureKind, TexturePixelKind};
 use tokio::{runtime::Handle, sync::watch};
 
+macro_rules! runtime_asset {
+    ($name:ident, $data:ty, $uuid:literal) => {
+        #[derive(Default, Visit, Reflect)]
+        #[reflect(non_cloneable)]
+        pub struct $name(
+            #[visit(skip)]
+            #[reflect(hidden)]
+            Option<$data>,
+        );
+        impl $name {
+            pub fn value(&self) -> &$data {
+                self.0.as_ref().expect("ready runtime asset")
+            }
+        }
+        impl std::fmt::Debug for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(stringify!($name))
+            }
+        }
+        impl TypeUuidProvider for $name {
+            fn type_uuid() -> Uuid {
+                uuid!($uuid)
+            }
+        }
+        impl ResourceData for $name {
+            fn type_uuid(&self) -> Uuid {
+                <Self as TypeUuidProvider>::type_uuid()
+            }
+            fn can_be_saved(&self) -> bool {
+                false
+            }
+            fn save(&mut self, _: &Path) -> Result<(), Box<dyn Error>> {
+                Err("Runtime asset".into())
+            }
+            fn try_clone_box(&self) -> Option<Box<dyn ResourceData>> {
+                None
+            }
+        }
+    };
+}
 mod source;
+mod input_profile;
+pub use input_profile::InputProfileResource;
 pub mod graphics;
 
 /// Build-time marker and logical key for an asset under src/assets.
@@ -300,6 +342,7 @@ impl ResourceSystem {
                 // Loaders resolve their own sources, so there is no asset folder to scan.
                 state.resource_registry.lock().status_flag().mark_as_loaded();
                 let mut loaders = state.loaders.lock();
+                loaders.set(input_profile::ProfileLoader(runtime.clone()));
                 loaders.set(SoundLoader(runtime.clone()));
                 loaders.set(PngTextureLoader(runtime.clone()));
                 graphics::register(&mut loaders, runtime.clone(), gpu, resources.clone());

@@ -14,7 +14,7 @@ use std::collections::HashMap;
 
 use crate::{
     actor::{
-        ActorWrapper, droped_rotator_tool::DropedRotatorTool, final_trigger::FinalTrgger, flag::Flag, flag_base::FlagBase, main_player::MainPlayer, mover_w::MoverW, new_spawn_area::NewSpawnArea, obstacle_course_free_movement_player::ObstacleCourseFreeMovementPlayer, session_controller::SessionController, trgger_orb::TriggerOrb, trigger::Trigger, triggering_special_lift::TriggeringSpecialLiftActor, triggering_wandering_actor::TriggeringWanderingActor, wandering_actor::{
+        Actor, ActorWrapper, droped_rotator_tool::DropedRotatorTool, final_trigger::FinalTrgger, flag::Flag, flag_base::FlagBase, main_player::MainPlayer, mover_w::MoverW, new_spawn_area::NewSpawnArea, obstacle_course_free_movement_player::ObstacleCourseFreeMovementPlayer, session_controller::SessionController, trgger_orb::TriggerOrb, trigger::Trigger, triggering_special_lift::TriggeringSpecialLiftActor, triggering_wandering_actor::TriggeringWanderingActor, wandering_actor::{
             WanderingActor,
             WanderingActorMovementType,
         }
@@ -59,6 +59,7 @@ pub struct DefaultStaticObjectSettings {
 /// Immutable parsed level, shared by world preparation and geometry-specialized shaders.
 pub struct LevelData {
     pub(in crate::engine) source_origin: String,
+    input_profile: Option<String>,
     pub shader: BuiltinPipelineType,
     pub skybox: Skybox,
     pub with_upscale: bool,
@@ -106,6 +107,10 @@ impl LevelData {
 pub struct WorldDescriptor {
     pub level: Arc<LevelData>,
     pub level_key: String,
+    pub(super) actions: Arc<super::input::ActionProfile>,
+    pub(super) input_origin: Arc<str>,
+    // Keep the cache entry alive as long as a descriptor shares the parsed schema.
+    _input_resource: Option<Resource<crate::engine::shared_systems::resources::InputProfileResource>>,
     pub gpu: Option<WorldDescriptorGpu>,
     pub(super) source: Resource<LevelResource>,
     resource_system: std::sync::Weak<ResourceSystem>,
@@ -128,24 +133,38 @@ impl WorldDescriptor {
         resources: Arc<ResourceSystem>,
     ) -> Result<Self, String> {
         let level = source.data_ref().value().clone();
+        use crate::engine::shared_systems::resources::{InputProfileResource, Retention};
+        let input_origin: Arc<str> = format!("{level_key}, input profile '{}'", level.input_profile.as_deref().unwrap_or("<empty>")).into();
+        let input_resource = if let Some(path) = &level.input_profile {
+            Some(resources.loader().load::<InputProfileResource>(path, Retention::WhileUsed).await
+                .map_err(|e| format!("{input_origin}: {e:?}"))?)
+        } else { None };
+        let actions = input_resource.as_ref().map(|r| r.data_ref().value().clone()).unwrap_or_default();
         let resource_system = Arc::downgrade(&resources);
+        let build_actions = actions.clone();
         let build = level.clone();
         let (actors, dependencies) = tokio::task::spawn_blocking(move || {
             let mut dependencies = Vec::new();
-            let actors = build.build_actors(&mut resources.loader_with_dependencies(&mut dependencies));
-            (actors, dependencies)
-        }).await.map_err(|e| e.to_string())?;
+            let mut actors = build.build_actors(&mut resources.loader_with_dependencies(&mut dependencies));
+            for actor in std::iter::once(&mut actors.0).chain(&mut actors.1) {
+                actor.bind_actions(&build_actions)?;
+            }
+            Ok::<_, String>((actors, dependencies))
+        }).await.map_err(|e| e.to_string())?.map_err(|e| format!("{input_origin}: {e}"))?;
         for dep in dependencies {
             dep.await.map_err(|e| format!("Actor resource failed: {e:?}"))?;
         }
         gpu.main.clone().await.map_err(|e| format!("Scene pipeline failed: {e:?}"))?;
         gpu.sky.clone().await.map_err(|e| format!("Skybox failed: {e:?}"))?;
         let available = gpu.main.data_ref().value().is_ok() && gpu.sky.data_ref().value().is_ok();
-        Ok(Self { level, level_key, gpu: available.then_some(gpu), source, resource_system, ready_actors: Mutex::new(actors) })
+        Ok(Self { level, level_key, actions, input_origin, _input_resource: input_resource, gpu: available.then_some(gpu), source, resource_system, ready_actors: Mutex::new(actors) })
     }
 
     pub(in crate::engine) fn take_actors(&self, resources: &mut ResourceLoader) -> (ActorWrapper, Vec<ActorWrapper>) {
-        let next = self.level.build_actors(resources);
+        let mut next = self.level.build_actors(resources);
+        for actor in std::iter::once(&mut next.0).chain(&mut next.1) {
+            actor.bind_actions(&self.actions).expect("same validated actors and immutable action schema");
+        }
         std::mem::replace(&mut *self.ready_actors.lock(), next)
     }
 
@@ -294,6 +313,7 @@ pub(in crate::engine) fn parse_json_level(json: Value, source_origin: String) ->
     let with_upscale = json_level.get("with_upscale").map(|v| v.as_bool()
         .expect("Wrong JSON map format: with_upscale must be a boolean")).unwrap_or(true);
     LevelData {
+        input_profile: json_level.get("input_profile").map(|v| v.as_str().expect("Wrong JSON map format: input_profile must be a resource path").to_owned()),
         source_origin, shader, skybox, with_upscale, allowed_dyn_objects,
         bsp: OnceLock::new(), static_data: OnceLock::new(),
         name: level_name,
@@ -1459,6 +1479,13 @@ fn parse_json_main_actor(
     
     for (actor_type, actor_value) in main_actor_json_obj {
         match actor_type.as_str() {
+            "fixed_camera" => {
+                let definition = actor_value.as_object().expect("Wrong JSON map format: fixed_camera must be an object");
+                let transform = if definition.contains_key("transform") {
+                    parse_json_into_transform(actor_value, "fixed_camera")
+                } else { Transform::new() };
+                main_actor = Some(ActorWrapper::FixedCamera(crate::actor::fixed_camera::FixedCamera::new(transform)));
+            }
             "obstacle_course_free_movement_player" => {
 
                 let actor = parse_obstacle_course_free_movement_player(resources,

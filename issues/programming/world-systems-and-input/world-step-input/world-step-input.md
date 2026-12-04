@@ -1,25 +1,30 @@
 # Supply ordered input to each world simulation step
 
-- **Status:** Open — design pending
+- **Status:** Closed
 - **Priority:** High
-- **Complexity:** Complex
 - **Created:** 2026-12-02
+- **Closed:** 2026-12-04
+- **Resolution:** Done
 - **Context:** [WorldInput и сырой ввод хоста](world-step-input-context.md)
 - **Parent:** [Parent task](../)
 - **Design context:** [World systems and owner-supplied input](../)
 
-[proposed] May start with the existing CTF action list, the current Fyrox UI and the current resource loader. Collect physical input on the host. The world owner supplies logical action changes and routes input to a child UI when needed. Agree on press ownership, cancellation, and empty input before changing callers. Preserve root shortcuts, text, repeats, gamepad axes and relative mouse motion.
+**Approved design:** [Согласованная архитектура для реализации](world-step-input-context.md#согласованная-архитектура-для-реализации).
 
-**Caller example.** The owner feeds the root a physical press and ticks a child whose WorldInput is neutral. Only the root sees the press. The owner can later drive the same child with a synthetic event, without a window or widget coordinate conversion.
+## Accepted caller contract, 2026-12-04
 
-**Done when** actors including the CTF settings controller read their world's input, UI notifications and gameplay actions reach the same simulation step, and empty input, focus loss, substeps and world replacement do not replay or strand presses. Apply the [existing short-press and multiple-binding cases](../../input-button-state/) to the local action state. A prior fix there can be reused. This step establishes the delivery API needed by [embedded views](embedded-world-input/) and [per-world bindings](world-action-bindings/).
+[accepted] Shared input collects an ordered, read-only raw event batch for the host tick. Engine and actors can read it repeatedly to drive any worlds they own. Each world starts with a disabled logical cursor and neutral local state. Its owner supplies input before the single `simulate(shared)` entry. A step processes supplied changes once. An empty step preserves absolute values and holds.
 
-## Main proposal from the author, 2026-12-03
+[accepted] The owner independently selects raw events for action bindings and for UI, and can write actions or the logical cursor directly. The cursor has a mode, normalized position and ordered button changes even with an empty action schema. Gameplay actors decide how cursor mode, UI focus or a ray hit affect their behavior. Fyrox receives ordered UI input through the world input system. A physical press may reach both gameplay and UI.
 
-[proposed] Each WorldInput holds the resolved, immutable action and binding definition selected by the level descriptor, plus independent mutable input state. Let the owner apply a shared raw input batch or supply actions directly. Its owner can drive actions from host bindings, parent actions, bots or other game state, and can supply a logical cursor from a raycast. A world can run with a neutral table throughout. See [action definitions and bindings](world-action-bindings/).
+[accepted] At feed time select All, WithoutPointer or OnlyPointer from the borrowed raw batch. Feed Fyrox at step start. Preserve order within each submitted sequence. A screen owner can submit a synthetic pointer sequence first, then the remaining events via WithoutPointer. The root normally submits All in original order. See the context for focus, modifiers and cancellation at a source change.
 
-Prefer one `simulate(shared)` entry. An owner with input writes changes into the child's table and ordered UI event buffer before the step, for example via a short-lived `child.input_mut()` borrow. Resolve action names against the descriptor once, use compact indices during play, and reuse storage. At step start the world makes that step's input readable to all actors. At completion consume transitions, relative motion, wheel and text once. [proposed] With no new input a fresh world stays neutral; previously held buttons, absolute axes and cursor positions persist until changed or explicitly cancelled. A movement action can be pressed and released in the same step. Preserve both transitions. For a disconnected source or a captured pointer that vanishes, cancel it explicitly. An authoritative full snapshot per step would instead have to specify what omission and release mean.
+[accepted] Disabling the logical cursor cancels its active gesture and preserves keyboard focus. Expose pressed/just_pressed/just_released for common actor queries and a borrowed ordered button-event slice for actors that act on every occurrence. Button events are Pressed and Released. Forced loss of the last held source emits one Released. Gameplay ignores OS key repeats. All CTF controls, including settings, use local actions.
 
-A final action bitset and the last cursor position lose the order of a press at A followed by a release at B. Preserve ordered pointer, key, text, modifier and focus events for UI. A physical event captured by UI must not also produce a gameplay action through host bindings by accident. Owner-injected semantic actions do not require synthetic key presses. Preserve the current settings controller shortcuts during migration. [Embedded screen input](embedded-world-input/)
+[accepted] Actors select the cursor mode for their own world with the local `SetCursorEnabled(bool)` command. Menu startup commands precede the first input batch. The focused window mirrors the root’s requested mode. Alt+Tab releases the physical mouse and restores the root mode on return.
 
-[superseded] The previous primary example passed a slice of raw events to every simulate. It remains an alternative for batching but forces empty arguments at simulation-only call sites. A separate simulate_with_custom_input duplicates the simulation entry point. The exact write API can be settled when the input task begins.
+**Done when** two worlds can interpret the same shared batch independently, a third can step with neutral input, and a UI-only screen accepts a synthetic click and real text in order. Verify CTF shortcuts, held state, substeps, focus loss, root replacement and the [short-press and multiple-binding cases](../../input-button-state/). [Bindings](world-action-bindings/) · [Embedded worlds](embedded-world-input/)
+
+## Accepted implementation
+
+The CTF root feeds the host batch, actors resolve typed IDs before attachment, and each world consumes only its submitted input. The CPU regressions exercise CTF settings, independent worlds, routed text and pointer cancellation. The Vulkan regression exercises a fixed-camera child and a resized, cropped presentation. See the dated implementation and verification log in the [context](world-step-input-context.md).

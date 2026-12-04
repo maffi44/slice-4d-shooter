@@ -109,9 +109,20 @@ fn scaled_window_input_delivers_button_click_and_releases_focus() {
         position: PhysicalPosition::new(x, y),
     };
     let mut gameplay = crate::engine::shared_systems::input::InputSystem::new();
+    use crate::engine::world::input::{WorldInput, UiInput, ActionProfile};
+    let profile = ActionProfile::parse(br#"{"actions":[{"name":"fire","type":"button","bindings":["mouse.Left"]}]}"#).unwrap();
+    let fire = profile.require_button("fire").unwrap();
+    let mut input = WorldInput::new(profile.into(), "test".into(), true);
+    input.set_cursor_enabled(true);
     let mut route = |event: WindowEvent, system: &mut super::UISystem| {
-        gameplay.window_event(&event, || system.window_event(&event, size));
-        system.dispatch();
+        gameplay.reset_input();
+        gameplay.window_event(&event, size);
+        input.update_actions_from(gameplay.raw_events());
+        input.feed_ui(gameplay.raw_events(), UiInput::All);
+        input.begin_step(Some(system));
+        if let WindowEvent::MouseInput { state: ElementState::Pressed, .. } = event {
+            assert!(input.just_pressed(fire));
+        }
     };
     let clicked = |system: &super::UISystem| {
         system
@@ -139,9 +150,7 @@ fn scaled_window_input_delivers_button_click_and_releases_focus() {
     // A late release from before focus loss has no owner.
     route(mouse(ElementState::Released), &mut system);
     assert_eq!(clicked(&system), 1);
-    assert_eq!(gameplay.window_buttons().len(), 2);
-    gameplay.update_frame_actions();
-    assert!(!gameplay.actions().first_mouse.is_action_pressed());
+    assert!(!input.pressed(fire));
     let ui = system.widgets();
     assert_eq!(ui.keyboard_focus(), ui.root());
     assert!(ui.captured_node().is_none());
@@ -280,10 +289,53 @@ fn cached_image_commands_follow_inherited_opacity() {
 }
 
 #[test]
-fn losing_focus_removes_drag_preview_and_its_children() {
-    use fyrox_ui::message::{ButtonState, MouseButton, OsEvent};
+fn stationary_pointer_reacquires_scroll_thumb_after_cancellation() {
+    use super::super::input::WorldInput;
+    use fyrox_ui::scroll_bar::ScrollBarBuilder;
+    use winit::event::{ElementState, MouseButton};
+
+    let size = Vector2::new(240., 60.);
+    let mut system = super::UISystem::default();
+    let ui = system.widgets();
+    let bar = ScrollBarBuilder::new(WidgetBuilder::new().with_width(220.).with_height(30.))
+        .with_value(45.)
+        .build(&mut ui.build_ctx());
+    ui.update(size, 0., &Default::default());
+    while ui.poll_message_queue().processed_messages != 0 {}
+    ui.update(size, 0., &Default::default());
+    let thumb = *ui[bar].indicator;
+    let center = ui[thumb].screen_bounds().center();
+    let uv = glam::Vec2::new(center.x / size.x, center.y / size.y);
+    let mut input = WorldInput::new(Default::default(), "scroll".into(), true);
+    input.set_cursor_enabled(true);
+    input.set_cursor_position(uv);
+    input.cursor_button(MouseButton::Left, ElementState::Pressed);
+    input.begin_step(Some(&mut system));
+    assert!(system.widgets()[bar].is_dragging);
+    assert_eq!(system.widgets().captured_node(), thumb);
+    let value = *system.widgets()[bar].value;
+
+    input.set_cursor_enabled(false);
+    input.begin_step(Some(&mut system));
+    assert!(!system.widgets()[bar].is_dragging);
+    assert!(!system.pointer_over_widget());
+    input.set_cursor_enabled(true);
+    input.begin_step(Some(&mut system));
+    assert!(system.pointer_over_widget());
+    assert_eq!(system.widgets().picked_node(), thumb);
+    assert!(system.widgets().captured_node().is_none());
+    input.set_cursor_position(uv + glam::Vec2::new(2. / size.x, 0.));
+    input.begin_step(Some(&mut system));
+    assert_eq!(*system.widgets()[bar].value, value);
+}
+
+#[test]
+fn disabling_pointer_removes_drag_preview_and_its_children() {
+    use super::super::input::WorldInput;
+    use winit::event::{ElementState, MouseButton};
     let size = Vector2::new(80., 60.);
-    let mut ui = UserInterface::new(size);
+    let mut system = super::UISystem::default();
+    let ui = system.widgets();
     let ctx = &mut ui.build_ctx();
     let child = ImageBuilder::new(WidgetBuilder::new().with_width(8.).with_height(8.)).build(ctx);
     let source = ImageBuilder::new(
@@ -296,29 +348,155 @@ fn losing_focus_removes_drag_preview_and_its_children() {
     .build(ctx);
     ui.update(size, 0., &Default::default());
     let initial = ui.nodes().pair_iter().count();
-    ui.process_os_event(&OsEvent::CursorMoved {
-        position: Vector2::new(4., 4.),
-    });
-    ui.process_os_event(&OsEvent::MouseInput {
-        button: MouseButton::Left,
-        state: ButtonState::Pressed,
-    });
-    ui.process_os_event(&OsEvent::CursorMoved {
-        position: Vector2::new(16., 8.),
-    });
-    while ui.poll_message_queue().processed_messages != 0 {}
-    assert_eq!(ui.nodes().pair_iter().count(), initial + 2);
-    ui.window_focus_lost();
-    loop {
-        let result = ui.poll_message_queue();
-        if result.processed_messages == 0 {
-            break;
-        }
-        assert!(!matches!(
-            result.message.as_ref().and_then(|msg| msg.data()),
-            Some(WidgetMessage::Drop(_))
-        ));
-    }
+    let mut input = WorldInput::new(Default::default(), "drag".into(), true);
+    let uv = |x, y| glam::Vec2::new(x / size.x, y / size.y);
+    input.set_cursor_enabled(true);
+    input.set_cursor_position(uv(4., 4.));
+    input.cursor_button(MouseButton::Left, ElementState::Pressed);
+    input.set_cursor_position(uv(16., 8.));
+    input.begin_step(Some(&mut system));
+    assert_eq!(system.widgets().nodes().pair_iter().count(), initial + 2);
+    input.set_cursor_enabled(false);
+    input.begin_step(Some(&mut system));
+    assert!(!system
+        .events()
+        .iter()
+        .any(|msg| matches!(msg.data(), Some(WidgetMessage::Drop(_)))));
+    let ui = system.widgets();
     assert_eq!(ui.nodes().pair_iter().count(), initial);
     assert_eq!(ui[source].children(), &[child.to_base::<UiNode>()]);
+}
+
+#[test]
+fn mixed_pointer_and_window_text_resolve_focus_in_submission_order() {
+    use super::super::input::{UiInput::*, WorldInput};
+    use crate::engine::shared_systems::input::RawEvent;
+    use fyrox_ui::{
+        button::{ButtonBuilder, ButtonMessage},
+        text_box::TextBoxBuilder,
+    };
+    use glam::Vec2;
+    use winit::{
+        event::{DeviceId, ElementState::*, MouseButton::Left},
+        keyboard::{KeyCode, ModifiersState, PhysicalKey},
+    };
+    let mut system = super::UISystem::default();
+    let ui = system.widgets();
+    let ctx = &mut ui.build_ctx();
+    let field = |x| {
+        WidgetBuilder::new()
+            .with_width(72.)
+            .with_height(40.)
+            .with_desired_position(Vector2::new(x, 0.))
+    };
+    let a = TextBoxBuilder::new(field(0.)).build(ctx);
+    let b = TextBoxBuilder::new(field(80.)).build(ctx);
+    let button = ButtonBuilder::new(field(160.)).build(ctx);
+    ui.update(Vector2::new(240., 60.), 0., &Default::default());
+    let mut input = WorldInput::new(Default::default(), "UI".into(), true);
+    let device = DeviceId::dummy();
+    let cursor = |x| RawEvent::Cursor {
+        device,
+        uv: Vec2::new(x, 0.25),
+    };
+    let mouse = |state| RawEvent::Mouse {
+        device,
+        button: Left,
+        state,
+    };
+    let key = |code, text: &str, state, repeat| RawEvent::Key {
+        device,
+        key: PhysicalKey::Code(code),
+        state,
+        repeat,
+        text: Some(text.into()),
+    };
+    input.set_cursor_enabled(true);
+    input.feed_ui(&[cursor(0.1), mouse(Pressed), mouse(Released)], OnlyPointer);
+    input.begin_step(Some(&mut system));
+    let packet = [
+        key(KeyCode::KeyA, "А", Pressed, false),
+        key(KeyCode::KeyA, "", Released, false),
+        cursor(0.45),
+        mouse(Pressed),
+        mouse(Released),
+        key(KeyCode::KeyB, "Б", Pressed, false),
+        key(KeyCode::KeyB, "Б", Pressed, true),
+        key(KeyCode::KeyB, "", Released, false),
+    ];
+    input.feed_ui(&packet, All);
+    input.begin_step(Some(&mut system));
+    assert_eq!(system.widgets()[a].text(), "А");
+    assert_eq!(system.widgets()[b].text(), "ББ");
+
+    input.set_cursor_position(Vec2::new(0.25, 0.25));
+    input.cursor_button(Left, Pressed);
+    input.cursor_button(Left, Released);
+    input.feed_ui(&packet, WithoutPointer);
+    input.begin_step(Some(&mut system));
+    assert_eq!(system.widgets()[a].text(), "ААББ");
+    assert_eq!(system.widgets()[b].text(), "ББ");
+    input.feed_ui(
+        &[
+            RawEvent::Modifiers(ModifiersState::SHIFT),
+            key(KeyCode::ArrowLeft, "", Pressed, false),
+            key(KeyCode::ArrowLeft, "", Released, false),
+            RawEvent::Modifiers(ModifiersState::empty()),
+            RawEvent::Text("猫".into()),
+        ],
+        WithoutPointer,
+    );
+    input.begin_step(Some(&mut system));
+    assert_eq!(system.widgets()[a].text(), "ААБ猫");
+
+    // Cancelling a textbox drag leaves the caret usable for editing.
+    input.cursor_button(Left, Pressed);
+    input.set_cursor_enabled(false);
+    input.feed_ui(&[RawEvent::Text("!".into())], WithoutPointer);
+    input.begin_step(Some(&mut system));
+    assert_eq!(system.widgets().keyboard_focus(), a.to_base::<UiNode>());
+    assert!(!system.widgets()[a].selecting && system.widgets().captured_node().is_none());
+    assert!(system.widgets()[a].text().contains('!'));
+    input.set_cursor_enabled(true);
+    input.feed_ui(&[cursor(0.8), mouse(Pressed)], OnlyPointer);
+    input.set_cursor_enabled(false);
+    input.set_cursor_enabled(true);
+    input.feed_ui(&[mouse(Released)], OnlyPointer);
+    input.begin_step(Some(&mut system));
+    let clicks = |ui: &super::UISystem| {
+        ui.events()
+            .iter()
+            .filter(|m| {
+                m.destination() == button.to_base::<UiNode>()
+                    && matches!(m.data(), Some(ButtonMessage::Click))
+            })
+            .count()
+    };
+    assert_eq!(clicks(&system), 0);
+    input.cursor_button(Left, Pressed);
+    input.cursor_button(Left, Released);
+    input.begin_step(Some(&mut system));
+    assert_eq!(clicks(&system), 1);
+    system.events.clear();
+    input.begin_step(Some(&mut system));
+    assert_eq!(clicks(&system), 0);
+    input.set_cursor_position(Vec2::new(0.25, 0.25));
+    input.cursor_button(Left, Pressed);
+    input.cursor_button(Left, Released);
+    input.begin_step(Some(&mut system));
+    assert!(system.has_keyboard_focus());
+    let unplug = RawEvent::Disconnected(crate::engine::shared_systems::input::InputDevice::Window(
+        device,
+    ));
+    input.feed_ui(&[unplug], OnlyPointer);
+    input.begin_step(Some(&mut system));
+    assert!(!system.has_keyboard_focus());
+    assert!(system.pointer_over_widget());
+    input.cursor_button(Left, Pressed);
+    input.cursor_button(Left, Released);
+    input.begin_step(Some(&mut system));
+    assert!(system.has_keyboard_focus());
+    input.release_keyboard_focus();
+    input.begin_step(Some(&mut system));
+    assert!(!system.has_keyboard_focus());
 }

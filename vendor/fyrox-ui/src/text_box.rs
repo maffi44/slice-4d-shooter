@@ -1354,7 +1354,7 @@ impl Control for TextBox {
                             }
                         }
                     }
-                    WidgetMessage::MouseUp { .. } => {
+                    WidgetMessage::MouseUp { .. } | WidgetMessage::PointerCancelled => {
                         self.selecting = false;
                         ui.release_mouse_capture();
                     }

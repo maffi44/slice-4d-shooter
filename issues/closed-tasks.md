@@ -6,6 +6,15 @@ Newest closure first. A task is listed here only after the author confirms its c
 
 | Task | Opened | Closed | Resolution |
 |---|---|---|---|
+| [Supply ordered input to each world simulation step](programming/world-systems-and-input/world-step-input/) | 2026-12-02 | 2026-12-04 | Done |
+| [Select gameplay action bindings per world](programming/world-systems-and-input/world-step-input/world-action-bindings/) | 2026-12-02 | 2026-12-04 | Done |
+| [Route pointer and keyboard input to an embedded world](programming/world-systems-and-input/world-step-input/embedded-world-input/) | 2026-12-02 | 2026-12-04 | Done |
+| [Preserve short presses and multiple input bindings](programming/input-button-state/) | 2026-11-16 | 2026-12-04 | Done |
+| [Construct isolated worlds with optional graphics and direct audio](programming/world-systems-and-input/world-construction/) | 2026-12-03 | 2026-12-03 | Done |
+| [Run a world with or without its HUD](programming/world-systems-and-input/world-construction/optional-world-ui/) | 2026-12-02 | 2026-12-03 | Done |
+| [Give each audible world its own listener and sources](programming/world-systems-and-input/world-construction/world-audio-ownership/) | 2026-12-02 | 2026-12-03 | Done |
+| [Construct worlds with different systems from one loaded descriptor](programming/world-systems-and-input/world-construction/world-presentation-preparation/) | 2026-12-02 | 2026-12-03 | Done |
+| [Integrate Fyrox UI for actor-owned world HUDs](programming/fyrox-ui/) | 2026-11-24 | 2026-12-03 | Done |
 | [Render resources for worlds and dynamic UI textures](programming/render-resources/) | 2026-11-20 | 2026-11-28 | Done |
 | [Schedule scene, texture and UI passes per world](programming/world-render-passes/) | 2026-11-24 | 2026-11-28 | Done |
 | [Maps out of sync with the parser](programming/maps-out-of-sync-with-parser/) | 2026-11-16 | 2026-11-25 | Obsolete — affected maps archived by author decision |

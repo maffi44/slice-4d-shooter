@@ -239,12 +239,12 @@ impl ApplicationHandler<AppEvent> for MainLoop
     fn device_event(
         &mut self,
         _event_loop: &winit::event_loop::ActiveEventLoop,
-        _device_id: DeviceId,
+        device_id: DeviceId,
         event: DeviceEvent,
     ) {
         let State::Running(engine) = &mut self.state else { return; };
 
-        engine.shared.input.device_event(event);
+        engine.shared.input.device_event(device_id, event);
     }
 
     fn window_event(

@@ -49,6 +49,8 @@ pub enum CommandType
     /// An actor changes its own id; the old id is `Command::sender`.
     ChangeMyId(ActorID),
     RemoveAllHolesAndEffects,
+    /// Queue the mode of this world's logical pointer for its next input step.
+    SetCursorEnabled(bool),
 }
 
 
@@ -167,6 +169,7 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
+        input: &mut super::input::WorldInput,
         graphics: &mut Option<super::WorldGraphics>,
         audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
@@ -179,6 +182,7 @@ impl Messenger
                 Queued::Broadcast(message) =>
                 {
                     let mut world = WorldContext {
+                        input,
                         main_actor_id: actors.main_actor_id(),
                         messenger: self,
                         graphics: graphics.as_mut(),
@@ -203,6 +207,7 @@ impl Messenger
                     if let Some(actor) = actors.get_mut(&to)
                     {
                         let mut world = WorldContext {
+                            input,
                             main_actor_id,
                             messenger: self,
                             graphics: graphics.as_mut(),
@@ -217,7 +222,7 @@ impl Messenger
 
                 Queued::Command(command) =>
                 {
-                    self.execute_command(command, actors, physics, time, graphics, audio, shared);
+                    self.execute_command(command, actors, physics, time, input, graphics, audio, shared);
                 }
             }
         }
@@ -231,6 +236,7 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
+        input: &super::input::WorldInput,
         graphics: &mut Option<super::WorldGraphics>,
         audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
@@ -238,7 +244,7 @@ impl Messenger
     {
         for actor in new_actors
         {
-            self.add_actor(actor, actors, physics, time, graphics, audio, shared);
+            self.add_actor(actor, actors, physics, time, input, graphics, audio, shared);
         }
     }
 
@@ -250,12 +256,13 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
+        input: &super::input::WorldInput,
         graphics: &mut Option<super::WorldGraphics>,
         audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
     )
     {
-        let id = self.add_actor(actor, actors, physics, time, graphics, audio, shared);
+        let id = self.add_actor(actor, actors, physics, time, input, graphics, audio, shared);
 
         actors.set_main_actor_id(id);
     }
@@ -267,12 +274,14 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
+        input: &super::input::WorldInput,
         graphics: &mut Option<super::WorldGraphics>,
         audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
     )
     {
         let mut world = WorldContext {
+            input,
             main_actor_id: actors.main_actor_id(),
             messenger: self,
             graphics: graphics.as_mut(),
@@ -294,6 +303,7 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
+        input: &super::input::WorldInput,
         graphics: &mut Option<super::WorldGraphics>,
         audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
@@ -302,6 +312,7 @@ impl Messenger
         let id = actors.insert(actor, self);
 
         let mut world = WorldContext {
+            input,
             main_actor_id: actors.main_actor_id(),
             messenger: self,
             graphics: graphics.as_mut(),
@@ -324,6 +335,7 @@ impl Messenger
         actors: &mut Actors,
         physics: &PhysicsSystem,
         time: &WorldTimeSystem,
+        input: &mut super::input::WorldInput,
         graphics: &mut Option<super::WorldGraphics>,
         audio: &mut Option<super::WorldAudio>,
         shared: &mut EngineSharedSystems,
@@ -331,9 +343,15 @@ impl Messenger
     {
         match command.command_type
         {
-            CommandType::SpawnActor(actor) =>
+            CommandType::SetCursorEnabled(enabled) => input.set_cursor_enabled(enabled),
+
+            CommandType::SpawnActor(mut actor) =>
             {
-                self.add_actor(*actor, actors, physics, time, graphics, audio, shared);
+                if let Err(error) = actor.bind_actions(input.actions()) {
+                    log::error!("Cannot spawn actor in {}: {error}", input.origin);
+                    return;
+                }
+                self.add_actor(*actor, actors, physics, time, input, graphics, audio, shared);
             }
 
             CommandType::SpawnControlledActor(actor_id) =>
@@ -349,6 +367,7 @@ impl Messenger
                             Some(controlled_actor) =>
                             {
                                 let mut world = WorldContext {
+                                    input,
                                     main_actor_id,
                                     messenger: self,
                                     graphics: graphics.as_mut(),

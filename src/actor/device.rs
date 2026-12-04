@@ -1,6 +1,7 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
+use crate::actor::main_player::input::PlayerInput;
 use crate::actor::hud::HudView;
 
 
@@ -15,7 +16,7 @@ use crate::{
         main_player::player_inner_state::PlayerInnerState,
         ActorID,
     }, engine::{
-        world::audio::WorldAudio, world::messenger::Messenger, shared_systems::input::ActionsFrameState, world::physics::PhysicsSystem, shared_systems::render::ChildVisualElement
+        world::audio::WorldAudio, world::messenger::Messenger, world::physics::PhysicsSystem, shared_systems::render::ChildVisualElement
     }, engine::transform::Transform
 };
 
@@ -42,7 +43,7 @@ impl Device for EmptyHand {
             _player_id: ActorID,
             _player: &mut PlayerInnerState,
             _screen_effects: &mut PlayerScreenEffects,
-            _input: &ActionsFrameState,
+            _input: &PlayerInput,
             _physic_system: &PhysicsSystem,
             _audio_system: Option<&WorldAudio>,
             _ui_system: &mut Option<HudView>,
@@ -70,7 +71,7 @@ pub trait Device {
         player_id: ActorID,
         player: &mut PlayerInnerState,
         screen_effects: &mut PlayerScreenEffects,
-        input: &ActionsFrameState,
+        input: &PlayerInput,
         physic_system: &PhysicsSystem,
         audio_system: Option<&WorldAudio>,
         ui_system: &mut Option<HudView>,
@@ -109,7 +110,7 @@ pub trait Device {
         &mut self,
         _player_id: ActorID,
         _player: &mut PlayerInnerState,
-        _input: &ActionsFrameState,
+        _input: &PlayerInput,
         _physic_system: &PhysicsSystem,
         _audio_system: Option<&WorldAudio>,
         _ui_system: &mut Option<HudView>,
@@ -121,7 +122,7 @@ fn process_while_deactive(
         &mut self,
         _player_id: ActorID,
         _player: &mut PlayerInnerState,
-        _input: &ActionsFrameState,
+        _input: &PlayerInput,
         _physic_system: &PhysicsSystem,
         _audio_system: Option<&WorldAudio>,
         _ui_system: &mut Option<HudView>,

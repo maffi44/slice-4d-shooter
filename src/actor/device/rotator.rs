@@ -1,6 +1,7 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
+use crate::actor::main_player::input::PlayerInput;
 use crate::actor::hud::HudView;
 
 
@@ -14,7 +15,6 @@ use crate::{
     engine::{
         world::audio::WorldAudio,
         world::messenger::Messenger,
-        shared_systems::input::ActionsFrameState,
         world::physics::PhysicsSystem,
         shared_systems::render::ChildVisualElement,
 
@@ -48,7 +48,7 @@ impl Device for RotatorTool {
         _player_id: ActorID,
         _player: &mut PlayerInnerState,
         _screen_effects: &mut PlayerScreenEffects,
-        _input: &ActionsFrameState,
+        _input: &PlayerInput,
         _physic_system: &PhysicsSystem,
         _audio_system: Option<&WorldAudio>,
         _ui_system: &mut Option<HudView>,
@@ -60,7 +60,7 @@ impl Device for RotatorTool {
             &mut self,
             _player_id: ActorID,
             _player: &mut PlayerInnerState,
-            _input: &ActionsFrameState,
+            _input: &PlayerInput,
             _physic_system: &PhysicsSystem,
             _audio_system: Option<&WorldAudio>,
             _ui_system: &mut Option<HudView>,
@@ -74,7 +74,7 @@ impl Device for RotatorTool {
         &mut self,
         _player_id: ActorID,
         _player: &mut PlayerInnerState,
-        _input: &ActionsFrameState,
+        _input: &PlayerInput,
         _physic_system: &PhysicsSystem,
         _audio_system: Option<&WorldAudio>,
         _ui_system: &mut Option<HudView>,

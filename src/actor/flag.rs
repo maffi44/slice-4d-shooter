@@ -1013,6 +1013,7 @@ mod tests
         let (mut shared, map) = headless_map();
         let physics = PhysicsSystem::new(&map);
         let time = WorldTimeSystem::new();
+        let mut input = crate::engine::world::input::WorldInput::new(Default::default(), "test".into(), false);
         let (mut actors, mut messenger) = world(); // A map actor already occupies OTHER.
         actors.insert(ActorWrapper::Flag(flag_with_status(FlagStatus::OnTheBase)), &mut messenger);
 
@@ -1025,7 +1026,7 @@ mod tests
             )),
         };
         messenger.send_broadcast_message(joined);
-        messenger.process_messages(&mut actors, &physics, &time, &mut None, &mut None, &mut shared);
+        messenger.process_messages(&mut actors, &physics, &time, &mut input, &mut None, &mut None, &mut shared);
         assert_eq!(stored_flag(&actors).carrier_actor_id, None);
         stored_flag(&actors).request_target_position_from_carrier(&mut messenger);
         assert!(position_request_recipients(&messenger).is_empty());
@@ -1042,13 +1043,13 @@ mod tests
             sender: 0,
             command_type: CommandType::SpawnActor(Box::new(ActorWrapper::PlayersDoll(doll))),
         });
-        messenger.process_messages(&mut actors, &physics, &time, &mut None, &mut None, &mut shared);
+        messenger.process_messages(&mut actors, &physics, &time, &mut input, &mut None, &mut None, &mut shared);
         assert_eq!(stored_flag(&actors).carrier_actor_id, Some(OTHER));
         assert_eq!(stored_flag(&actors).target_position, Vec4::Y * 2.0);
 
         // The doll takes CARRIER from the other map actor. Its server peer ID is still OTHER.
         actors.change_id(OTHER, CARRIER, &mut messenger);
-        messenger.process_messages(&mut actors, &physics, &time, &mut None, &mut None, &mut shared);
+        messenger.process_messages(&mut actors, &physics, &time, &mut input, &mut None, &mut None, &mut shared);
         assert_follows(stored_flag(&actors), CARRIER, OTHER);
 
         // A fresh server capture after the doll was displaced must resolve the same peer.
@@ -1057,7 +1058,7 @@ mod tests
             let update = FlagMessage::SetFlagStatus(Team::Red, status).from_actor(0);
             messenger.send_direct_message(FLAG_ID, update);
         }
-        messenger.process_messages(&mut actors, &physics, &time, &mut None, &mut None, &mut shared);
+        messenger.process_messages(&mut actors, &physics, &time, &mut input, &mut None, &mut None, &mut shared);
         assert_follows(stored_flag(&actors), CARRIER, OTHER);
     }
 

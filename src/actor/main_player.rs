@@ -1,6 +1,8 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
+use crate::actor::main_player::input::{PlayerInput, MainPlayerActions};
+use crate::engine::world::input::ActionProfile;
 use crate::actor::hud::{HudPart, HudView};
 use crate::engine::world::audio::WorldAudio;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
@@ -14,6 +16,7 @@ use crate::engine::shared_systems::net::Reliability;
 
 pub mod player_inner_state;
 pub mod constants;
+pub mod input;
 mod tutorial;
 
 use net_protocol::gameplay::{
@@ -35,7 +38,7 @@ use crate::{
             CommandType,
             Messenger
         },
-        shared_systems::input::ActionsFrameState, world::physics::{
+        world::physics::{
             PhysicsSystem, colliders_container::PhysicalElement, kinematic_collider::KinematicColliderMessage
         }, shared_systems::render::{VisualElement, camera::Camera},  world::static_object::VisualWave
     }, engine::transform::{BACKWARD, DOWN, FORWARD, LEFT, RIGHT, Transform, UP, W_DOWN, W_UP},
@@ -822,6 +825,7 @@ impl WScanner
 
 
 pub struct MainPlayer {
+    actions: Option<MainPlayerActions>,
     hud: crate::actor::hud::ActorHud,
     tutorial: tutorial::Tutorial,
     player_get_scanned_sound: SoundBufferResource,
@@ -922,6 +926,10 @@ pub enum PlayerMessage {
 
 
 impl Actor for MainPlayer {
+    fn bind_actions(&mut self, profile: &ActionProfile) -> Result<(), String> {
+        self.actions = Some(MainPlayerActions::bind(profile)?);
+        Ok(())
+    }
     fn on_added_to_world(&mut self, world: &mut WorldContext, shared: &mut EngineSharedSystems) {
         self.hud.attach_player(self.get_id().expect("registered player"), world);
         if let Some(graphics) = world.graphics.as_deref_mut() {
@@ -1548,15 +1556,13 @@ impl Actor for MainPlayer {
         world: &mut WorldContext,
         shared: &mut EngineSharedSystems,
     ) {
+        let input = self.actions.as_ref().expect("attached player actions").read(world);
         let delta = world.time.delta();
         let physic_system = world.physics;
         let messenger = &mut *world.messenger;
         let audio_system = world.audio.as_deref();
         let ui_system = &mut self.hud.world_view(world.graphics.as_deref_mut());
         let _time_system = &shared.time;
-
-
-        let input = shared.input.actions().clone();
 
         let mut player_doll_input_state = PlayerDollInputState {
             move_forward: false,
@@ -1754,7 +1760,7 @@ impl Actor for MainPlayer {
             );
         }
 
-        if input.show_hide_controls.is_action_just_pressed() {
+        if input.show_hide_controls.just_pressed {
             if let Some(hud) = ui_system { self.tutorial.toggle(hud.ui); }
         }
         process_ui_tutorial_window_input(
@@ -1811,14 +1817,14 @@ impl Actor for MainPlayer {
 
 
 pub fn process_projection_w_aim(
-    input: &ActionsFrameState,
+    input: &PlayerInput,
     inner_state: &mut PlayerInnerState,
     screen_effects: &mut PlayerScreenEffects,
     ui_system: &mut Option<HudView>,
     audio_system: Option<&WorldAudio>,
 )
 {
-    if input.w_aim.is_action_just_pressed()
+    if input.w_aim.just_pressed
     {
         inner_state.w_aim_enabled = !inner_state.w_aim_enabled; 
     }
@@ -1886,7 +1892,7 @@ fn get_sphere_intersection(
 
 
 pub fn process_player_rotation(
-    input: &ActionsFrameState,
+    input: &PlayerInput,
     mouse_sensitivity: f32,
     inner_state: &mut PlayerInnerState,
     screen_effects: &PlayerScreenEffects,
@@ -1901,15 +1907,15 @@ pub fn process_player_rotation(
 
     inner_state.w_aim_ui_frame_intensity = 0.20;
 
-    if input.second_mouse.is_action_pressed() {
+    if input.second_mouse.pressed {
         zw = (
-            input.mouse_axis.y *
+            input.look.y *
             mouse_sensitivity +
             zw
         ).clamp(-PI/2.0, PI/2.0);
         
         xz = 
-            input.mouse_axis.x *
+            input.look.x *
             mouse_sensitivity +
             xz;
         
@@ -1958,12 +1964,12 @@ pub fn process_player_rotation(
         }
 
         xz =
-            input.mouse_axis.x *
+            input.look.x *
             mouse_sensitivity +
             xz;
 
         yz = (
-            input.mouse_axis.y *
+            input.look.y *
             mouse_sensitivity +
             yz
         ).clamp(-PI/2.0, PI/2.0);
@@ -2067,7 +2073,7 @@ const TITLE_PRESS_T_FOR_TUTRIAL_TOGGLE_TIME: f32 = 0.6;
 
 
 pub fn process_ui_tutorial_window_input(
-    input: &ActionsFrameState,
+    input: &PlayerInput,
     inner_state: &mut PlayerInnerState,
     ui: &mut Option<HudView>,
     messenger: &mut Messenger,
@@ -2075,7 +2081,7 @@ pub fn process_ui_tutorial_window_input(
     delta: f32,
 )
 {
-    if input.connect_to_server.is_action_just_pressed()
+    if input.connect_to_server.just_pressed
     {
         inner_state.tutrial_window_was_open = true;
 
@@ -2110,7 +2116,7 @@ pub fn process_ui_tutorial_window_input(
 
     }
 
-    if input.show_hide_controls.is_action_just_pressed()
+    if input.show_hide_controls.just_pressed
     {
         if inner_state.tutrial_window_was_open == false
         {
@@ -2200,7 +2206,7 @@ pub fn process_w_shift_sound(
 
 
 pub fn process_player_movement_input(
-    input: &ActionsFrameState,
+    input: &PlayerInput,
     player_doll_input_state: &mut PlayerDollInputState,
     inner_state: &mut PlayerInnerState,
     delta: f32,
@@ -2208,27 +2214,27 @@ pub fn process_player_movement_input(
 {
     let mut movement_vec = Vec4::ZERO;
     
-    if input.move_forward.is_action_pressed() {
+    if input.move_forward.pressed {
 
         movement_vec += FORWARD;
 
         player_doll_input_state.move_forward = true;
     }
 
-    if input.move_backward.is_action_pressed() {
+    if input.move_backward.pressed {
         
         movement_vec += BACKWARD;
 
         player_doll_input_state.move_backward = true;
     }
 
-    if input.move_right.is_action_pressed() {
+    if input.move_right.pressed {
         movement_vec += RIGHT;
 
         player_doll_input_state.move_right = true;
     }
 
-    if input.move_left.is_action_pressed() {
+    if input.move_left.pressed {
         movement_vec += LEFT;
         
         player_doll_input_state.move_left = true;
@@ -2273,12 +2279,12 @@ pub fn process_player_movement_input(
 
 
 pub fn process_player_primary_jump_input(
-    input: &ActionsFrameState,
+    input: &PlayerInput,
     player_doll_input_state: &mut PlayerDollInputState,
     inner_state: &mut PlayerInnerState,
 )
 {
-    if input.jump.is_action_just_pressed() {
+    if input.jump.just_pressed {
 
         player_doll_input_state.will_jump = true;
 
@@ -2296,7 +2302,7 @@ pub fn process_player_primary_jump_input(
         }
     }
 
-    if input.jump.is_action_pressed() {
+    if input.jump.pressed {
         if !inner_state.jumped_to_y_on_current_action {
             if inner_state.collider.is_on_y_ground {
 
@@ -2315,14 +2321,14 @@ pub fn process_player_primary_jump_input(
 }
 
 pub fn process_player_second_jump_input(
-    input: &ActionsFrameState,
+    input: &PlayerInput,
     inner_state: &mut PlayerInnerState,
     _audio_system: Option<&WorldAudio>,
     jump_along_w: bool,
     _delta: f32,
 )
 {
-    if input.jump_w.is_action_just_pressed() {
+    if input.jump_w.just_pressed {
 
         inner_state.jumped_to_w_on_current_action = false;
 
@@ -2350,7 +2356,7 @@ pub fn process_player_second_jump_input(
         }
     }
 
-    if input.jump_w.is_action_pressed() {
+    if input.jump_w.pressed {
 
         if !inner_state.jumped_to_w_on_current_action {
 
@@ -2383,7 +2389,7 @@ pub fn process_player_second_jump_input(
 
 
 pub fn process_w_scanner(
-    input: &ActionsFrameState,
+    input: &PlayerInput,
     inner_state: &mut PlayerInnerState,
     screen_effects: &mut PlayerScreenEffects,
     w_scanner: &mut WScanner,
@@ -2395,7 +2401,7 @@ pub fn process_w_scanner(
     delta: f32,
 )
 {
-    if input.w_scanner.is_action_just_pressed() {
+    if input.w_scanner.just_pressed {
         if !w_scanner.w_scanner_enable {
             if w_scanner.w_scanner_reloading_time >= SCANNER_RELOADING_TIME {
 
@@ -2446,7 +2452,7 @@ pub fn process_w_scanner(
         }
     }
 
-    if input.anti_projection_mode.is_action_just_pressed() {
+    if input.anti_projection_mode.just_pressed {
         if w_scanner.w_scanner_reloading_time >= SCANNER_RELOADING_TIME {
 
             inner_state.anti_projection_mode_enabled_timer = ANTI_PROJECTION_MODE_DURATION;
@@ -2629,7 +2635,7 @@ pub fn process_screen_effects_while_alive
 
 pub fn process_player_respawn(
     messenger: &mut Messenger,
-    input: &ActionsFrameState,
+    input: &PlayerInput,
     inner_state: &PlayerInnerState,
     my_id: ActorID,
 )
@@ -2647,7 +2653,7 @@ pub fn process_player_respawn(
         return;
     }
 
-    if input.first_mouse.is_action_just_pressed() {
+    if input.fire.just_pressed {
         if inner_state.after_death_timer >= MIN_RESPAWN_TIMER {
             
             messenger.send_command(
@@ -2729,7 +2735,7 @@ pub fn process_devices_while_player_is_dead
     hands_slot_3: &mut Option<Box<dyn Device + Send>>,
     devices: &mut [Option<Box<dyn Device + Send>>;4],
     inner_state: &mut PlayerInnerState,
-    input: &ActionsFrameState,
+    input: &PlayerInput,
     my_id: ActorID,
     physic_system: &PhysicsSystem,
     audio_system: Option<&WorldAudio>,
@@ -2781,7 +2787,7 @@ pub fn process_active_devices_input
     devices: &mut [Option<Box<dyn Device + Send>>;4],
     inner_state: &mut PlayerInnerState,
     screen_effects: &mut PlayerScreenEffects,
-    input: &ActionsFrameState,
+    input: &PlayerInput,
     my_id: ActorID,
     physic_system: &PhysicsSystem,
     audio_system: Option<&WorldAudio>,
@@ -2862,7 +2868,7 @@ pub fn process_switch_active_hand_slot_input
     hands_slot_3: &mut Option<Box<dyn Device + Send>>,
     inner_state: &mut PlayerInnerState,
     screen_effects: &mut PlayerScreenEffects,
-    input: &ActionsFrameState,
+    input: &PlayerInput,
     my_id: ActorID,
     physic_system: &PhysicsSystem,
     audio_system: Option<&WorldAudio>,
@@ -2870,7 +2876,7 @@ pub fn process_switch_active_hand_slot_input
     messenger: &mut Messenger,
 )
 {
-    if input.activate_hand_slot_0.is_action_just_pressed() {
+    if input.activate_hand_slot_0.just_pressed {
 
         match active_hands_slot
         {
@@ -2918,7 +2924,7 @@ pub fn process_switch_active_hand_slot_input
         }
     }
 
-    if input.activate_hand_slot_1.is_action_just_pressed() {
+    if input.activate_hand_slot_1.just_pressed {
 
         match active_hands_slot
         {
@@ -2968,7 +2974,7 @@ pub fn process_switch_active_hand_slot_input
         }
     }
 
-    if input.activate_hand_slot_2.is_action_just_pressed() {
+    if input.activate_hand_slot_2.just_pressed {
 
         match active_hands_slot
         {
@@ -3018,7 +3024,7 @@ pub fn process_switch_active_hand_slot_input
         }
     }
 
-    if input.activate_hand_slot_3.is_action_just_pressed() {
+    if input.activate_hand_slot_3.just_pressed {
 
         match active_hands_slot
         {
@@ -3747,6 +3753,7 @@ impl MainPlayer {
         let w_scanner = WScanner::new(resources);
 
         MainPlayer {
+            actions: None,
             hud: crate::actor::hud::ActorHud::player(resources),
             tutorial: tutorial::Tutorial::new(resources),
             player_get_scanned_sound: resources.load(

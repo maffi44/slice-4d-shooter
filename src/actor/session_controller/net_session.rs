@@ -203,6 +203,7 @@ impl NetSession {
     /// Called from `SessionController::tick` every tick.
     pub fn tick(
         &mut self,
+        connect_requested: bool,
         hud: &crate::actor::hud::ActorHud,
         session_controller_id: ActorID,
         it_is_2d_3d_example: bool,
@@ -213,7 +214,7 @@ impl NetSession {
 
         let new_state = match state {
             SessionState::WaitingForUsersRequest => {
-                self.handle_waiting_for_user_input(&mut hud.world_view(world.graphics.as_deref_mut()), shared)
+                self.handle_waiting_for_user_input(&mut hud.world_view(world.graphics.as_deref_mut()), connect_requested)
             }
 
             SessionState::ConnectionFailure(timer, reason) => {
@@ -318,12 +319,12 @@ impl NetSession {
     fn handle_waiting_for_user_input(
         &mut self,
         ui: &mut Option<HudView>,
-        shared: &mut EngineSharedSystems,
+        connect_requested: bool,
     ) -> SessionState
     {
         self.set_status_title(ui, self.connection_status_visible.then_some(HudPart::TitlePressPToPlayOnline));
 
-        if shared.input.actions().connect_to_server.is_action_just_pressed()
+        if connect_requested
         {
             SessionState::ConnectingToMatchmakingServer {
                 connection: None,
@@ -1736,7 +1737,7 @@ mod tests {
         }
         for (visible, changed) in [(true, true), (true, false), (false, true), (false, false)] {
             net.set_connection_status_visible(visible);
-            net.handle_waiting_for_user_input(&mut Some(hud.view(&mut ui)), &mut shared);
+            net.handle_waiting_for_user_input(&mut Some(hud.view(&mut ui)), false);
             assert_eq!(update(&mut ui), changed);
             assert_eq!(
                 hud.view(&mut ui)

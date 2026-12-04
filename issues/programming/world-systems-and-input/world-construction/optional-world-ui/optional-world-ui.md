@@ -1,9 +1,10 @@
 # Run a world with or without its HUD
 
-- **Status:** Implemented — awaiting author review
+- **Status:** Closed
 - **Priority:** High
-- **Complexity:** Complex
 - **Created:** 2026-12-02
+- **Closed:** 2026-12-03
+- **Resolution:** Done
 - **Context:** [Граница симуляции и HUD](optional-world-ui-context.md)
 - **Parent:** [Parent task](../)
 - **Design context:** [World systems and owner-supplied input](../../)

@@ -24,12 +24,12 @@ MainLoop::run(loading)?;
 
 Startup interprets `--headless` and selects the event loop and host devices. A graphical root requests its window-sized view and selects Direct if the audio device opened. A headless root requests a simulation with both outputs disabled. Every world can access the shared transport.
 
-**Module layout mirrors the architecture:** `src/engine/shared_systems.rs` + `src/engine/shared_systems/` (audio, global_settings, input, net, render, resources, time) hold the shared systems; `src/engine/world.rs` + `src/engine/world/` (actors, messenger, physics, time, world_descriptor, static_object, effects, render, ui, audio) hold the per-world parts; `src/engine/loader.rs` (initialization), `src/engine/main_loop.rs` (application runner) and `src/engine/transform.rs` belong to the engine as a whole. `src/game_client_main.rs` is only the entry point (args, logger, allocator, auto-updater, `engine::load(start_level, backend, headless)` + `MainLoop::run(loading)`). See [repository map and placement rules](../AGENTS.md#repository-map).
+**Module layout mirrors the architecture:** `src/engine/shared_systems.rs` + `src/engine/shared_systems/` (audio, global_settings, input, net, render, resources, time) hold the shared systems; `src/engine/world.rs` + `src/engine/world/` (actors, messenger, input, physics, time, world_descriptor, static_object, effects, render, ui, audio) hold the per-world parts; `src/engine/loader.rs` (initialization), `src/engine/main_loop.rs` (application runner) and `src/engine/transform.rs` belong to the engine as a whole. `src/game_client_main.rs` is only the entry point (args, logger, allocator, auto-updater, `engine::load(start_level, backend, headless)` + `MainLoop::run(loading)`). See [repository map and placement rules](../AGENTS.md#repository-map).
 
 **`EngineSharedSystems`** (`src/engine/shared_systems.rs`), once per application, all `pub` fields:
 - `global_settings: GlobalSettings`: `user` (`user_settings.json`: sensitivity, volume, render scale, shadows, `target_render_frame_rate`; loaded next to the executable first, otherwise in the platform config dir; saved to the selected path) + `connection` (compiled in from `src/assets/settings/connection_settings.json`, overridable only by a `connection_settings.json` next to the executable)
 - `time: GlobalTimeSystem`: engine tick timing, counters, wall clock (no session time)
-- `input: InputSystem`: collected once per tick; actors read `shared.input.actions()`
+- `input: InputSystem` collects ordered winit input and polls gilrs once per host tick. World owners borrow `shared.input.raw_events()` until the end of that tick.
 - `net: NetSystem`: transport only (connection handles, WebSocket/WebRTC, raw packets)
 - `resources`: the actor-facing `ResourceLoader` for the application cache
 - `audio: Option<AudioSystem>` owns the output device and attaches pending buffers for audible worlds. The master volume is stored in user settings.
@@ -37,6 +37,7 @@ Startup interprets `--headless` and selects the event loop and host devices. A g
 - `runtime`: tokio, 2 async workers (networking, resource I/O and settings persistence), plus its blocking pool for CPU/native work
 
 **`World`** (`src/engine/world.rs`), one isolated simulation:
+- `input: WorldInput` owns pending input, held sources, per-step action values and logical pointer state.
 - `actors: Actors` (`world/actors.rs`)
 - `messenger: Messenger` (`world/messenger.rs`): the message bus and the whole message pump
 - `physics: PhysicsSystem`
@@ -85,16 +86,67 @@ A session request pins the shared handle until shutdown, including promotion aft
 
 Engine tick (`Engine::tick`), target 60 Hz (`GlobalTimeSystem::new(60)`). Note: The average period is currently a bit longer than 16.(6) ms, see [engine-tick-rate](../issues/programming/engine-tick-rate/):
 
-1. `shared.pre_simulate()` collects gamepad input, starts frame timing, updates input actions, polls the network and updates audio.
+1. `shared.pre_simulate()` collects gamepad input, starts frame timing, polls the network and updates audio.
 2. `resource_system.update(shared.time.prev_frame_duration())` advances cache expiry.
-3. `root_world.simulate(&mut shared)`, then handle the root world's `OuterWorldMessage`s (quit, replace root world, ...)
+3. Feed the root actions and UI from the raw batch, call `root_world.simulate(&mut shared)`, then handle the root world's `OuterWorldMessage`s (quit, replace root world, ...)
 4. `shared.post_simulate()` flushes the network, clears tick input and finishes frame timing.
 
-The winit runner handles window lifecycle, resizes and scheduling. The engine translates events for the root world's Fyrox interface. Pointer coordinates scale from physical window pixels into the active output extent, including when bloom/upscale is disabled. Passive HUD art allows gameplay input through. The input system records whether gameplay or Fyrox received each physical button press and routes repeats and release to that owner before widget dispatch. A background press can dismiss an open popup. Losing window focus clears button ownership, keyboard focus, pointer capture and any drag preview. Subsequent unmatched releases are ignored. Actors can read ordered notifications such as `ButtonMessage::Click` from `graphics.ui.events()` in a graphical world during their tick. Actors share the gameplay action snapshot and can read ordered physical window button events through `shared.input.window_buttons()`, including key releases and OS repeats. The CTF map declares `ctf_settings_controller`. It maps I/O, P, J/K and N/M to settings requests, Escape to quit, and Enter or left click to cursor capture. For Y/H it sends a directed message to the main player, whose tutorial owns visibility and the destination URLs. These operations go through the world's messenger. The engine handles root requests on the event-loop thread and applies settings in headless sessions too. A nested world's owner decides which requests to forward. Maps select their input policy by including the controller in their actor list.
+The winit runner owns the physical window, cursor grab, visibility and resize. The engine feeds the root and handles its FIFO requests after simulation. CTF actors own gameplay, settings shortcuts, tutorial links and connection requests.
+
+### World input
+
+A map selects a JSON action resource with `"input_profile": "input/ctf"`. The loader resolves the key to `input/ctf.input`, checks binding types and prepares typed IDs for each actor before publishing the descriptor. Dynamically spawned actors bind before insertion or callbacks. A failed binding identifies the map, profile, actor and action. An omitted profile gives an empty schema. A screen can declare `"main_actor": {"fixed_camera": {}}` and `"actors": []`. It can also supply a camera transform. [Bundled profile](../src/assets/input/ctf.input)
+
+To add a tutorial command, declare `{"name":"tutorial.next","type":"button","bindings":["key.Space","pad.South"]}` in the profile's `actions` array. The actor calls `profile.require_button("tutorial.next")?` in `bind_actions`, stores the typed ID, and reads `world.input.just_pressed(id)` in its tick. The owner can use the same schema with `child.input_mut().actions()`. An empty bindings array supports exclusively manual input. An ID is valid in instances sharing its schema. The other types are `axis2` (last absolute value) and `delta2` (sum for this step). Relative mouse motion retains the FPS look factor of −0.003. Bindings `mouse.wheel_lines` and `mouse.wheel_pixels` accumulate in their original units. The obstacle-course actor applies its existing navigation increments to each. Fyrox receives scroll lines directly and pixel deltas scaled into UI coordinates.
+
+```rust
+let raw = shared.input.raw_events();
+left.input_mut().update_actions_from(raw);
+right.input_mut().update_actions_from(raw);
+left.simulate(shared);
+right.simulate(shared);
+server.simulate(shared);
+```
+
+Each owner submission appends changes for the next simulation step. The world owns those changes even if the host clears its batch before the step. Keyboard, mouse, individual pads and direct owner input have independent holds. Logical edges occur on the first press and last release. Focus loss releases window inputs, a disconnect releases holds tracked under the reported device ID, and `reset_actions()` releases every contribution. Gameplay ignores key repeats. A second step preserves holds, absolute axes and cursor position while consuming each edge, delta and UI event once. `just_pressed` and `just_released` can both be true. Use `button_events()` when every transition matters. Actors and Messenger callbacks borrow the same state for the step. Window backends can report different IDs for a window key press and the physical device removal. [Hot-unplug limitation](../issues/programming/window-device-disconnect/)
+
+Every world starts with its logical pointer disabled. A menu actor can enable its own pointer in `on_world_started` through the local FIFO:
+
+```rust
+world.messenger.send_command(Command {
+    sender: self.get_id().expect("active menu controller"),
+    command_type: CommandType::SetCursorEnabled(true),
+});
+```
+
+Activation processes startup commands before the first input batch. A command sent during a step takes effect for the next batch, so every actor and message callback reads the same cursor mode in the current step. The owner can queue cursor operations directly before simulating a child. A child’s mode affects its own UI.
+
+When the root is installed or requests a cursor mode, the host applies that mode to the focused window. CTF starts with the pointer captured and hidden. On loss of focus the host immediately releases the mouse. On return it restores the current root’s mode. Opening a tutorial link follows the same focus lifecycle. The host remembers which native grab succeeded to avoid repeated system calls. If a grab fails, the mouse stays visible and an explicit capture request or focus gain retries it.
+
+The CTF settings actor sends one adjust/save pair per scale or shadow press. It honors a cursor-capture press only in the current window focus interval. The window owner also checks native focus before grabbing. Sensitivity and volume change once on press, then by elapsed world time while held. Release queues a save, including forced release. The session controller reads the connect action. The player reads movement, look, scanner and device controls through its own bound IDs. Player and settings code inspect widget focus and pointer mode when deciding how to interpret these actions.
+
+```rust
+let input = screen.input_mut();
+input.set_cursor_enabled(true);
+input.set_cursor_position_on_output(uv, displayed_output);
+input.cursor_button(MouseButton::Left, ElementState::Pressed);
+input.cursor_button(MouseButton::Left, ElementState::Released);
+input.feed_ui(shared.input.raw_events(), UiInput::WithoutPointer);
+screen.simulate(shared);
+if screen.has_keyboard_focus() {
+    shared.input.request_window_ime();
+}
+```
+
+The window enables native text composition while a root widget has keyboard focus or a routed child requests it that host tick. The host collects committed IME text and keyboard events with their platform text. Text already in the batch reaches the newly focused field in the same step.
+
+The presenting actor converts a hit inside the displayed image rectangle to child UV using its crop and orientation. It retains the displayed generation and extent for picking across resizes. A centered hit in an uncropped 640 × 360 image reaches (320, 180). If the current layout has a different extent, picking temporarily uses the displayed extent, then the normal graphical update restores the requested one. This reproduces size-dependent layout for the current widget tree. `set_cursor_position(uv)` uses the current UI extent. The actor can keep the last position, release the button or disable the pointer when the hit leaves its screen.
+
+The root feeds `UiInput::All` in observation order. `WithoutPointer` keeps keyboard, text and modifiers, and `OnlyPointer` selects cursor motion, buttons, wheel and touch. Source loss crosses these filters. A graphical world drains Fyrox messages between events, so a press can focus a TextBox before the first character and a release can deliver a Button click in the same step. A background press dismisses a popup. Disabling the logical cursor cancels capture, drag and repeat without activating a button. Keyboard focus survives. The owner can transfer it with `release_keyboard_focus()`. Seed a new keyboard route with `RawEvent::Modifiers(shared.input.initial_modifiers())` before its first batch if a modifier was already held. A full window focus loss clears both routes. A simulation-only world processes input without creating widgets. [Implementation and verification](../issues/programming/world-systems-and-input/world-step-input/)
 
 **Communication model:** actors communicate with other actors through Messenger; they can access shared systems directly through EngineSharedSystems. They push into their world's `Messenger`:
 - broadcast `Message`s, direct `(ActorID, Message)` pairs
-- `Command`s: `SpawnActor`, `SpawnControlledActor`, `RemoveActor`, `ChangeMyId` (an actor changes only its own id), `RemoveAllHolesAndEffects`
+- `Command`s: `SpawnActor`, `SpawnControlledActor`, `RemoveActor`, `ChangeMyId` (an actor changes only its own id), `RemoveAllHolesAndEffects`, `SetCursorEnabled`
 - Actor ids: random non-zero `u128`; `0` is reserved for the outer world. If an inserted actor or a `ChangeMyId` target takes an id that is in use, the previous holder moves to a fresh random id (the generator explicitly excludes the id reserved for the incoming actor); every moved actor broadcasts `IWasChangedMyId` from its previous id (the displaced actor's notification is queued first, so FIFO receivers never rename one reference twice), and `Actors::main_actor_id` keeps identifying the same actor. Queued messages are resolved by id at delivery time (a vacated id drops them, a reused id reaches its new holder). Details: [main actor ID collisions](../issues/programming/main-actor-id-collisions/).
 - `send_to_outer_world(OuterWorldMessage)`: requests to the world's owner (the engine for the root world)
 
@@ -108,7 +160,7 @@ The capture-the-flag status identifies the carrier by its session peer ID. The f
 - `trait Actor` callbacks get `(&mut self, world: &mut WorldContext, shared: &mut EngineSharedSystems)`:
   - `tick`, `recieve_message` (the misspelling is intentional and used everywhere), `on_added_to_world`, `on_world_started`
   - `recieve_message` gets `&Message`: Messenger keeps ownership of the popped message during delivery, so a broadcast is borrowed by every recipient instead of cloned per actor. A handler that stores or forwards payload data copies/clones only that data; it must not keep the reference beyond the callback.
-  - `WorldContext` = `messenger`, `physics`, `time` (`world.time.delta()`), `main_actor_id`
+  - `WorldContext` = `input`, `messenger`, `physics`, `time` (`world.time.delta()`), `main_actor_id`
   - Every callback also receives `graphics: Option<&mut WorldGraphics>` and `audio: Option<&mut WorldAudio>`. A device can borrow its owner’s HUD or audio while updating gameplay independently.
   - also `get_physical_element`, `get_visual_element`, id handling
 - `trait ControlledActor` covers player-like actors (camera, screen effects, team, spawn).
@@ -118,7 +170,7 @@ The capture-the-flag status identifies the carrier by its session peer ID. The f
   3. if the actor has messages, add a `SpecificActorMessage` variant
   4. if it is placed from maps, handle it in `parse_json_actors` (`src/engine/world/world_descriptor.rs`)
 - `main_player/` is the main player: inner state, `constants.rs` (gameplay values, formerly `PlayerSettings`). `device/` holds weapons and tools (holegun, machinegun, shotgun, obstaclesgun, rotator); devices are not actors.
-- Input: actors read `shared.input.actions()` directly (there is no `InputMaster`).
+- Actors resolve their named controls in `bind_actions` and read `world.input` during callbacks. A world owner can also read the host batch to drive its children.
 
 ### Levels & assets
 - Maps are JSON files in `src/assets/maps/`. The world resource loader resolves a name like `capture_the_flag_map` by trying these paths in order:

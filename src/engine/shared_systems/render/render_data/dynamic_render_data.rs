@@ -1487,12 +1487,21 @@ impl DynamicRenderData {
     ) {
         self.clear_all_frame_buffers();
 
-        let main_camera =  actors
-            .get(&actors.main_actor_id())
-            .expect("the world has a wrong main_player id")
-            .get_actor_as_controlled()
-            .expect("the main actor is not a ControlledActor")
-            .get_camera();
+        let main_actor = actors.get(&actors.main_actor_id()).expect("the world has no main actor");
+        let controlled = main_actor.get_actor_as_controlled();
+        let main_camera = match controlled {
+            Some(player) => player.get_camera(),
+            None => {
+                let transform = main_actor.get_transform();
+                Camera {
+                    position: transform.get_position(),
+                    rotation_matrix: transform.get_rotation(),
+                    zx_rotation_matrix: transform.get_rotation(),
+                    zy_rotation_matrix: Mat4::IDENTITY,
+                    zw_rotation_matrix: Mat4::IDENTITY,
+                }
+            }
+        };
 
         let screen_aspect = window_size.width as f32 / window_size.height as f32;
 
@@ -1529,10 +1538,10 @@ impl DynamicRenderData {
             stickiness_radius
         );
 
-        let players_screen_effects = get_players_screen_effects(actors);
 
         self.other_dynamic_data.update(
-            actors,
+            main_actor,
+            &main_camera,
             time,
             window_size,
             shapes_arrays_metadata,
@@ -1541,22 +1550,12 @@ impl DynamicRenderData {
             waves_amount,
             beams_areas_amount,
             player_forms_amount,
-            players_screen_effects,
+            controlled.map(|player| player.get_screen_effects()),
             render_quality_data,
         );
     }
 }
 
-
-
-fn get_players_screen_effects(actors: &Actors) -> &PlayerScreenEffects {
-    actors
-        .get(&actors.main_actor_id())
-        .expect("render system: the world has no main player with main_player_id")
-        .get_actor_as_controlled()
-        .expect("the main actor is not a ControlledActor")
-        .get_screen_effects()
-}
 
 
 #[repr(C)]
@@ -1704,7 +1703,8 @@ impl OtherDynamicData {
 
     pub fn update(
         &mut self,
-        actors: &Actors,
+        main_actor: &ActorWrapper,
+        camera: &Camera,
         time: &GlobalTimeSystem,
         window_size: PhysicalSize<u32>,
         shapes_arrays_metadata: ShapesArraysMetadata,
@@ -1713,24 +1713,9 @@ impl OtherDynamicData {
         waves_amount: u32,
         beams_areas_amount: u32,
         player_forms_amount: u32,
-        players_screen_effects: &PlayerScreenEffects,
+        effects: Option<&PlayerScreenEffects>,
         render_quality_data: &RenderQualityData,
     ) {
-        // let explore_w_pos;
-        // let explore_w_coef;
-
-        // self.additional_data = frame_bounding_box.pos_surfs.to_array();
-        // self.additional_data_2 = frame_bounding_box.neg_surfs.to_array();
-
-        let main_actor = actors
-            .get(&actors.main_actor_id())
-            .expect("the world has no main player actor");
-
-        let camera = main_actor
-            .get_actor_as_controlled()
-            .expect("the main actor is not a ControlledActor")
-            .get_camera();
-
         self.camera_data = CameraUniform {
             cam_pos: camera.get_position().to_array(),
             cam_zw_rot: camera.get_zw_rotation_matrix().transpose().to_cols_array(),
@@ -1753,34 +1738,18 @@ impl OtherDynamicData {
 
         self.player_projections = [PlayerProjectionForShader::default(); 16];
 
-        if players_screen_effects.player_projections_is_visible
-        {
-            for (i, projection) in players_screen_effects.player_projections.projections.iter().enumerate()
-            {
-                self.player_projections[i] = PlayerProjectionForShader::from(projection);
+        if let Some(effects) = effects.filter(|effects| effects.player_projections_is_visible) {
+            for (target, projection) in self.player_projections.iter_mut().zip(&effects.player_projections.projections) {
+                *target = PlayerProjectionForShader::from(projection);
             }
         }
-
-
-        self.w_shift_coef = players_screen_effects.w_shift_coef;
-        self.w_shift_intensity = players_screen_effects.w_shift_intensity;
-
-        self.w_scanner_radius = {
-            players_screen_effects.w_scanner_radius
-        };
-        self.w_scanner_ring_intensity = {
-            if players_screen_effects.w_scanner_is_active {
-                players_screen_effects.w_scanner_ring_intensity
-            } else {
-                0.0
-            }
-        };
-        self.w_scanner_max_radius = {
-            players_screen_effects.w_scanner_enemies_intesity
-        };
-
-        self.death_screen_effect = players_screen_effects.death_screen_effect;
-        self.getting_damage_screen_effect = players_screen_effects.getting_damage_screen_effect;
+        self.w_shift_coef = effects.map_or(0.0, |e| e.w_shift_coef);
+        self.w_shift_intensity = effects.map_or(0.0, |e| e.w_shift_intensity);
+        self.w_scanner_radius = effects.map_or(0.0, |e| e.w_scanner_radius);
+        self.w_scanner_ring_intensity = effects.filter(|e| e.w_scanner_is_active).map_or(0.0, |e| e.w_scanner_ring_intensity);
+        self.w_scanner_max_radius = effects.map_or(0.0, |e| e.w_scanner_enemies_intesity);
+        self.death_screen_effect = effects.map_or(0.0, |e| e.death_screen_effect);
+        self.getting_damage_screen_effect = effects.map_or(0.0, |e| e.getting_damage_screen_effect);
 
         self.waves_start = waves_start;
         self.waves_amount = waves_amount;

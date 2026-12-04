@@ -3,6 +3,7 @@
 
 // The obstacles gun isn't given to players in the current game modes; kept for later.
 #![allow(dead_code)]
+use crate::actor::main_player::input::PlayerInput;
 use crate::actor::hud::{HudPart, HudView};
 
 
@@ -35,7 +36,6 @@ use crate::{
             CommandType,
             Messenger,
         },
-        shared_systems::input::ActionsFrameState,
         world::physics::PhysicsSystem,
         shared_systems::render::ChildVisualElement,
 
@@ -287,7 +287,7 @@ impl Device for ObstaclesGun {
             &mut self,
             _player_id: ActorID,
             _player: &mut PlayerInnerState,
-            _input: &ActionsFrameState,
+            _input: &PlayerInput,
             _physic_system: &PhysicsSystem,
             _audio_system: Option<&WorldAudio>,
             _ui_system: &mut Option<HudView>,
@@ -302,7 +302,7 @@ impl Device for ObstaclesGun {
         player_id: ActorID,
         player: &mut PlayerInnerState,
         screen_effects: &mut PlayerScreenEffects,
-        input: &ActionsFrameState,
+        input: &PlayerInput,
         physic_system: &PhysicsSystem,
         audio_system: Option<&WorldAudio>,
         ui_system: &mut Option<HudView>,
@@ -315,7 +315,7 @@ impl Device for ObstaclesGun {
             Team::Blue => HOLE_GUN_BLUE_COLOR,
         };
 
-        if input.first_mouse.is_action_pressed() {
+        if input.fire.pressed || input.fire.just_pressed {
 
             if self.energy < ENERGY_SHOT_COST {
 
@@ -436,8 +436,8 @@ impl Device for ObstaclesGun {
 
             }
 
-        } else {
-
+        }
+        if !input.fire.pressed {
             self.shooted_on_this_charge = false;
 
             if self.is_charging {
@@ -482,9 +482,9 @@ impl Device for ObstaclesGun {
                 self.is_charging = false;
             }
 
-            self.energy += delta*self.energy_gun_restoring_speed;
-
-            self.energy = self.energy.clamp(0.0, MAX_ENERGY);
+            if !input.fire.just_pressed {
+                self.energy = (self.energy + delta * self.energy_gun_restoring_speed).clamp(0.0, MAX_ENERGY);
+            }
         }
 
         if let Some(ui_system) = ui_system {
@@ -501,7 +501,7 @@ impl Device for ObstaclesGun {
             &mut self,
             _player_id: ActorID,
             _player: &mut PlayerInnerState,
-            _input: &ActionsFrameState,
+            _input: &PlayerInput,
             _physic_system: &PhysicsSystem,
             _audio_system: Option<&WorldAudio>,
             _ui_system: &mut Option<HudView>,

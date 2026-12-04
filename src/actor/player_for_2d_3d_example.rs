@@ -1,6 +1,8 @@
 // Slice 4D Shooter - the first multiplayer shooter set in 4D space
 // Copyright (C) 2023-2026  Timofei Molokov
 
+use crate::actor::main_player::input::{PlayerInput, ExampleActions};
+use crate::engine::world::input::ActionProfile;
 use crate::actor::hud::{HudPart};
 use crate::engine::world::audio::WorldAudio;
 use crate::engine::shared_systems::resources::{ResourceLoader, Retention};
@@ -36,7 +38,7 @@ use crate::{
         SpecificActorMessage
     },
     engine::{
-        shared_systems::input::ActionsFrameState, world::physics::{
+        world::physics::{
             colliders_container::PhysicalElement,
             kinematic_collider::KinematicColliderMessage,
             PhysicsSystem
@@ -59,6 +61,7 @@ use super::{
 
 
 pub struct PlayerFor2d3dExample {
+    actions: Option<ExampleActions>,
     hud: crate::actor::hud::ActorHud,
     rotating_sound: SoundBufferResource,
     shifting_sound: SoundBufferResource,
@@ -106,6 +109,10 @@ pub struct PlayerFor2d3dExample {
 }
 
 impl Actor for PlayerFor2d3dExample {
+    fn bind_actions(&mut self, profile: &ActionProfile) -> Result<(), String> {
+        self.actions = Some(ExampleActions::bind(profile)?);
+        Ok(())
+    }
     fn on_added_to_world(&mut self, world: &mut WorldContext, shared: &mut EngineSharedSystems) {
         self.hud.attach_player(self.get_id().expect("registered player"), world);
         if let Some(graphics) = world.graphics.as_deref_mut() {
@@ -735,15 +742,13 @@ impl Actor for PlayerFor2d3dExample {
         world: &mut WorldContext,
         shared: &mut EngineSharedSystems,
     ) {
+        let input = self.actions.as_ref().expect("attached player actions").read(world);
         let delta = world.time.delta();
         let physic_system = world.physics;
         let messenger = &mut *world.messenger;
         let audio_system = world.audio.as_deref();
         let ui_system = &mut self.hud.world_view(world.graphics.as_deref_mut());
         let _time_system = &shared.time;
-
-
-        let input = shared.input.actions().clone();
 
         let mut player_doll_input_state = PlayerDollInputState {
             move_forward: false,
@@ -830,7 +835,7 @@ impl Actor for PlayerFor2d3dExample {
                 messenger,
             );
 
-            // if input.show_hide_controls.is_action_just_pressed()
+            // if input.show_hide_controls.just_pressed
             // {
             //     if self.current_w_position_target == 0.0
             //     {
@@ -1007,7 +1012,7 @@ impl Actor for PlayerFor2d3dExample {
 
 
 fn process_player_for_example_rotation(
-    input: &ActionsFrameState,
+    input: &PlayerInput,
     mouse_sensitivity: f32,
     inner_state: &mut PlayerInnerState,
     screen_effects: &PlayerScreenEffects,
@@ -1024,13 +1029,13 @@ fn process_player_for_example_rotation(
 
     inner_state.last_frame_zw_rotation = zw;
 
-    if input.second_mouse.is_action_pressed() {
+    if input.second_mouse.pressed {
         xz = 
-            input.mouse_axis.x *
+            input.look.x *
             mouse_sensitivity +
             xz;
         
-        yz = input.mouse_axis.y *
+        yz = input.look.y *
             mouse_sensitivity +
             yz;
         
@@ -1105,7 +1110,7 @@ fn process_player_for_example_rotation(
         // }
 
         yz = (
-            input.mouse_axis.y *
+            input.look.y *
             mouse_sensitivity +
             yz
         ).clamp(-PI/2.0, PI/2.0);
@@ -1164,7 +1169,7 @@ fn process_player_for_example_rotation(
 
 
 fn process_player_for_example_movement_input(
-    input: &ActionsFrameState,
+    input: &PlayerInput,
     _player_doll_input_state: &mut PlayerDollInputState,
     inner_state: &mut PlayerInnerState,
     current_w_position_target: f32,
@@ -1177,14 +1182,14 @@ fn process_player_for_example_movement_input(
     let model_has_left_orientation_current = *model_has_left_orientation;
     let mut movement_vec = Vec4::ZERO;
 
-    if input.move_right.is_action_pressed() {
+    if input.move_right.pressed {
         movement_vec += FORWARD;
         // player_doll_input_state.move_forward = true;
         // model_has_left_orientation_current = true;
 
     }
 
-    if input.move_left.is_action_pressed() {
+    if input.move_left.pressed {
         movement_vec += BACKWARD;
         // player_doll_input_state.move_backward = true;
         // model_has_left_orientation_current = false;
@@ -1309,6 +1314,7 @@ impl PlayerFor2d3dExample {
         ];
 
         PlayerFor2d3dExample {
+            actions: None,
             hud: crate::actor::hud::ActorHud::example(resources),
             rotating_sound: resources.load(
                 crate::embedded_asset!("sounds/rotating_around_w.wav"), Retention::Session,
@@ -1435,29 +1441,29 @@ impl PlayerFor2d3dExample {
     const CAMERA_TARGET_SPEED: f32 = 23.0;
     const CAMERA_SPEED: f32 = 3.2;
 
-    fn move_camera(&mut self, input: &ActionsFrameState, delta: f32)
+    fn move_camera(&mut self, input: &PlayerInput, delta: f32)
     {
-        if input.arrow_up.is_action_pressed()
+        if input.arrow_up.pressed
         {
             self.camera_dynamic_offset_target.y += delta*Self::CAMERA_TARGET_SPEED;
         }
 
-        if input.arrow_down.is_action_pressed()
+        if input.arrow_down.pressed
         {
             self.camera_dynamic_offset_target.y -= delta*Self::CAMERA_TARGET_SPEED;
         }
 
-        if input.arrow_right.is_action_pressed()
+        if input.arrow_right.pressed
         {
             self.camera_dynamic_offset_target.z -= delta*Self::CAMERA_TARGET_SPEED;
         }
 
-        if input.arrow_left.is_action_pressed()
+        if input.arrow_left.pressed
         {
             self.camera_dynamic_offset_target.z += delta*Self::CAMERA_TARGET_SPEED;
         }
 
-        if input.move_camera_back_in_example.is_action_just_pressed()
+        if input.move_camera_back_in_example.just_pressed
         {
             self.camera_dynamic_offset_target = Vec4::ZERO;
         }
@@ -1473,11 +1479,11 @@ impl PlayerFor2d3dExample {
     fn process_show_3d_example
     (
         &mut self,
-        input: &ActionsFrameState,
+        input: &PlayerInput,
         delta: f32,
     )
     {
-        if input.show_hide_controls.is_action_just_pressed()
+        if input.show_hide_controls.just_pressed
         {
             if self.show_3d_example_target_value == 1.0
             {

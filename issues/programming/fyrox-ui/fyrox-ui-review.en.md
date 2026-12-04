@@ -1,6 +1,6 @@
 # How the game HUD moved to Fyrox UI
 
-**Review continuation, December 3.** The architectural findings continue in [world systems and input](../world-systems-and-input/), with [world construction](../world-systems-and-input/world-construction/) now implemented and awaiting review. This guide records the integration baseline. The review stays open until the author accepts the overall refactoring.
+**Review outcome.** The author accepted the Fyrox UI integration and [isolated world construction](../world-systems-and-input/world-construction/) on December 3. Further work is tracked in [world systems and input](../world-systems-and-input/).
 
 
 Start with the three calls in `MainPlayer::on_added_to_world`. The player attaches its HUD, adds the tutorial, and binds its scanner displays. Each call illustrates the same division of responsibility. The actor decides what appears and how long it lives. The world provides the widget tree and updates it at defined points in the tick. The render thread executes the resulting draw commands on the existing wgpu device. [Player activation](../../../src/actor/main_player.rs#L910)

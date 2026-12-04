@@ -8,46 +8,6 @@ use fyrox_resource::loader::ResourceLoadersContainer;
 pub use pipelines::BuiltinPipelineType;
 use serde::Deserialize;
 
-macro_rules! runtime_asset {
-    ($name:ident, $data:ty, $uuid:literal) => {
-        #[derive(Default, Visit, Reflect)]
-        #[reflect(non_cloneable)]
-        pub struct $name(
-            #[visit(skip)]
-            #[reflect(hidden)]
-            Option<$data>,
-        );
-        impl $name {
-            pub fn value(&self) -> &$data {
-                self.0.as_ref().expect("ready runtime asset")
-            }
-        }
-        impl std::fmt::Debug for $name {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str(stringify!($name))
-            }
-        }
-        impl TypeUuidProvider for $name {
-            fn type_uuid() -> Uuid {
-                uuid!($uuid)
-            }
-        }
-        impl ResourceData for $name {
-            fn type_uuid(&self) -> Uuid {
-                <Self as TypeUuidProvider>::type_uuid()
-            }
-            fn can_be_saved(&self) -> bool {
-                false
-            }
-            fn save(&mut self, _: &Path) -> Result<(), Box<dyn Error>> {
-                Err("Runtime asset".into())
-            }
-            fn try_clone_box(&self) -> Option<Box<dyn ResourceData>> {
-                None
-            }
-        }
-    };
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GpuUnavailable;
 

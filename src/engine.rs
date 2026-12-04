@@ -32,6 +32,23 @@ const MIN_OUTPUT_SCALE: f32 = 0.1;
 const MAX_OUTPUT_SCALE: f32 = 1.0;
 
 
+/// Last grab confirmed by the window system. A failed request can be retried.
+#[derive(Default)]
+struct WindowCursorGrab {
+    applied: Option<bool>,
+}
+
+impl WindowCursorGrab {
+    fn sync(&mut self, input: &world::input::WorldInput, focused: bool, apply: impl FnOnce(bool) -> bool) {
+        let cursor_enabled = input.pending_cursor_mode().unwrap_or_else(|| input.cursor_enabled());
+        let grab = focused && !cursor_enabled;
+        if self.applied != Some(grab) {
+            self.applied = apply(grab).then_some(grab);
+        }
+    }
+}
+
+
 /// The engine: the shared systems and the root world.
 ///
 /// The engine knows only the root world. Nested worlds are owned and simulated by actors.
@@ -45,6 +62,8 @@ pub struct Engine
     pub shared: EngineSharedSystems,
     window: Option<Arc<Window>>,
     window_size: PhysicalSize<u32>,
+    cursor_grab: WindowCursorGrab,
+    window_ime_allowed: bool,
     quit_requested: bool,
 }
 
@@ -59,6 +78,8 @@ impl Engine
             resource_system: loaded.resource_system,
             shared: loaded.shared,
             window_size: window.as_ref().map_or_else(Default::default, |w| w.inner_size()),
+            cursor_grab: WindowCursorGrab::default(),
+            window_ime_allowed: false,
             window,
             quit_requested: false,
         };
@@ -70,11 +91,9 @@ impl Engine
     }
 
 
-    pub fn window(&self) -> Option<&Arc<Window>>
-    {
+    pub fn window(&self) -> Option<&Arc<Window>> {
         self.window.as_ref()
     }
-
 
     /// Manual maintenance for a future long-running engine if registry growth becomes measurable.
     /// Returns the number of path mappings removed for resources already evicted by Fyrox.
@@ -93,10 +112,25 @@ impl Engine
 
         if let Some(root_world) = &mut self.root_world
         {
+            let raw = self.shared.input.raw_events();
+            let input = root_world.input_mut();
+            input.update_actions_from(raw);
+            input.feed_ui(raw, world::input::UiInput::All);
             root_world.simulate(&mut self.shared);
         }
 
         let result = self.process_root_messages();
+        if self.root_world.as_ref().is_some_and(|world| world.input().pending_cursor_mode().is_some()) {
+            self.sync_window_cursor(None);
+        }
+        if let Some(window) = &self.window {
+            let requested = self.shared.input.window_ime_requested
+                || self.root_world.as_ref().is_some_and(World::has_keyboard_focus);
+            if requested != self.window_ime_allowed {
+                window.set_ime_allowed(requested);
+                self.window_ime_allowed = requested;
+            }
+        }
         self.shared.post_simulate();
         result
     }
@@ -125,11 +159,31 @@ impl Engine
 
 
     pub fn window_event(&mut self, event: &winit::event::WindowEvent) {
-        self.shared.input.window_event(event, || {
-            self.root_world
-                .as_mut()
-                .and_then(|world| world.graphics.as_mut())
-                .is_some_and(|graphics| graphics.ui.window_event(event, self.window_size))
+        if let winit::event::WindowEvent::Focused(focused) = event {
+            self.sync_window_cursor(Some(*focused));
+        }
+        self.shared.input.window_event(event, self.window_size);
+    }
+
+    fn sync_window_cursor(&mut self, focus_event: Option<bool>) {
+        use winit::window::CursorGrabMode;
+        let (Some(window), Some(root)) = (&self.window, &self.root_world) else { return; };
+        let focused = focus_event.unwrap_or_else(|| window.has_focus());
+        self.cursor_grab.sync(root.input(), focused, |grab| {
+            let result = if grab {
+                window.set_cursor_grab(CursorGrabMode::Confined)
+                    .or_else(|_| window.set_cursor_grab(CursorGrabMode::Locked))
+            } else {
+                window.set_cursor_grab(CursorGrabMode::None)
+            };
+            window.set_cursor_visible(!grab || result.is_err());
+            match result {
+                Ok(()) => true,
+                Err(error) => {
+                    log::warn!("Could not set cursor grab to {grab}: {error}");
+                    false
+                }
+            }
         });
     }
 
@@ -181,6 +235,8 @@ impl Engine
 
         // the old world (if any) is dropped here: its actors, nested worlds and render slot
         let _old_world = self.root_world.replace(new_world);
+        self.shared.input.window_ime_requested = false;
+        self.sync_window_cursor(None);
 
         log::info!("engine: root world is '{}'", descriptor.name);
         Ok(())
@@ -194,17 +250,6 @@ impl Engine
             OuterWorldMessage::QuitApplication =>
             {
                 self.quit_requested = true;
-            }
-            OuterWorldMessage::CaptureCursor => {
-                if let Some(window) = self.window() {
-                    use winit::window::CursorGrabMode;
-                    match window.set_cursor_grab(CursorGrabMode::Confined)
-                        .or_else(|_| window.set_cursor_grab(CursorGrabMode::Locked))
-                    {
-                        Ok(()) => window.set_cursor_visible(false),
-                        Err(error) => log::warn!("Could not capture cursor: {error}"),
-                    }
-                }
             }
             OuterWorldMessage::AdjustOutputScale(delta) => {
                 let settings = &mut self.shared.global_settings;
@@ -229,13 +274,9 @@ impl Engine
             }
             OuterWorldMessage::SaveUserSettings => self.shared.global_settings.save(),
             OuterWorldMessage::OpenLink(url) => {
-                if let Some(window) = self.window() {
-                    match opener::open_browser(url) {
-                        Ok(()) => {
-                            window.set_cursor_visible(true);
-                            let _ = window.set_cursor_grab(winit::window::CursorGrabMode::None);
-                        }
-                        Err(error) => log::warn!("Could not open browser: {error}"),
+                if self.window().is_some() {
+                    if let Err(error) = opener::open_browser(url) {
+                        log::warn!("Could not open browser: {error}");
                     }
                 }
             }
@@ -344,7 +385,7 @@ pub(crate) mod tests
         engine.shared.resources = own_cache;
         let view = WorldRenderConfig { resolution: UVec2::ONE, scale: 1., render_rate: 1, with_upscale: None };
         engine.shared.input.keyboard_event(winit::keyboard::KeyCode::Escape, winit::event::ElementState::Pressed, false);
-        engine.shared.input.update_frame_actions();
+        engine.root_world.as_mut().unwrap().input_mut().update_actions_from(engine.shared.input.raw_events());
         engine.root_world.as_mut().unwrap().simulate(&mut engine.shared);
         for (config, expected) in [
             (WorldConfig { graphics: Some(view), audio: None }, WorldCreateError::GraphicsUnavailable(descriptor.level_key.clone())),
@@ -356,10 +397,11 @@ pub(crate) mod tests
         let root = engine.root_world.as_mut().unwrap();
         assert!(root.take_outer_world_messages().any(|message| matches!(message, OuterWorldMessage::QuitApplication)));
         assert!(root.graphics.is_none());
+        engine.shared.input.reset_input();
         engine.set_root_world(descriptor).unwrap();
         for code in [winit::keyboard::KeyCode::KeyT, winit::keyboard::KeyCode::KeyH] {
             engine.shared.input.keyboard_event(code, winit::event::ElementState::Pressed, false);
-            engine.shared.input.update_frame_actions();
+            engine.root_world.as_mut().unwrap().input_mut().update_actions_from(engine.shared.input.raw_events());
             let root = engine.root_world.as_mut().unwrap();
             root.simulate(&mut engine.shared);
             assert!(!root.take_outer_world_messages().any(|m| matches!(m, OuterWorldMessage::OpenLink(_))));
@@ -368,15 +410,87 @@ pub(crate) mod tests
     }
 
     #[test]
+    fn ctf_captures_only_for_a_press_in_the_current_window_focus_interval() {
+        use winit::event::{DeviceId, ElementState, MouseButton, WindowEvent};
+        let mut engine = Engine::new(loaded_headless_map(), None).unwrap();
+        let click = || WindowEvent::MouseInput {
+            device_id: DeviceId::dummy(), state: ElementState::Pressed, button: MouseButton::Left,
+        };
+        engine.root_world.as_mut().unwrap().input_mut().set_cursor_enabled(true);
+        engine.window_event(&click());
+        engine.window_event(&WindowEvent::Focused(false));
+        engine.tick().unwrap();
+        let root = engine.root_world.as_ref().unwrap();
+        assert!(root.input().cursor_enabled());
+        assert_eq!(root.input().pending_cursor_mode(), None);
+
+        engine.window_event(&WindowEvent::Focused(true));
+        engine.window_event(&click());
+        engine.window_event(&WindowEvent::Focused(false));
+        engine.window_event(&WindowEvent::Focused(true));
+        engine.tick().unwrap();
+        assert_eq!(engine.root_world.as_ref().unwrap().input().pending_cursor_mode(), None);
+
+        engine.window_event(&click());
+        engine.window_event(&WindowEvent::Focused(false));
+        engine.window_event(&WindowEvent::Focused(true));
+        engine.window_event(&click());
+        engine.tick().unwrap();
+        let root = engine.root_world.as_ref().unwrap();
+        assert!(root.input().cursor_enabled());
+        assert_eq!(root.input().pending_cursor_mode(), Some(false));
+        engine.tick().unwrap();
+        assert!(!engine.root_world.as_ref().unwrap().input().cursor_enabled());
+    }
+
+    #[test]
+    fn window_grab_follows_the_root_across_focus_changes_and_replacement() {
+        let loaded = loaded_headless_map();
+        let descriptor = loaded.descriptor.clone();
+        let mut engine = Engine::new(loaded, None).unwrap();
+        let mut cursor = WindowCursorGrab::default();
+        let mut calls = Vec::new();
+        let mut sync = |engine: &Engine, focused, success| {
+            cursor.sync(engine.root_world.as_ref().unwrap().input(), focused, |grab| {
+                calls.push(grab);
+                success
+            });
+        };
+        sync(&engine, false, true); // CTF opens in the background.
+        sync(&engine, true, false); // The first native grab fails.
+        sync(&engine, true, true);  // A renewed request succeeds.
+        sync(&engine, true, true);  // No redundant system call.
+        sync(&engine, false, true);
+        sync(&engine, true, true);
+
+        // A free pointer is already requested before the next input step.
+        engine.root_world.as_mut().unwrap().input_mut().set_cursor_enabled(true);
+        sync(&engine, true, true);
+        engine.tick().unwrap();
+        sync(&engine, false, true);
+        sync(&engine, true, true);
+        engine.set_root_world(descriptor).unwrap();
+        sync(&engine, true, true);
+        assert_eq!(calls, [false, true, true, false, true, false, true]);
+    }
+
+    #[test]
     fn ctf_actor_delivers_settings_and_quit_from_window_input() {
         use winit::{event::ElementState::*, keyboard::KeyCode::*};
         let mut engine = Engine::new(loaded_headless_map(), None).unwrap();
+        use shared_systems::global_settings::{GlobalSettings,UserSettings};
+        let file = std::env::temp_dir().join(format!("{}.json", fyrox_core::uuid::Uuid::new_v4()));
+        {
+            let _runtime = engine.shared.runtime.enter();
+            engine.shared.global_settings = GlobalSettings::with_user_settings_file(file.clone());
+        }
         let initial_shadows = engine.shared.global_settings.user.shadows_enabled;
         engine.shared.global_settings.user.screen_resolution_scale = 1.0;
         engine.shared.global_settings.user.mouse_sensitivity = 0.5;
         engine.shared.global_settings.user.master_volume = 0.5;
         for (key, state, repeat) in [
             (KeyI, Pressed, false), (KeyI, Pressed, true), (KeyI, Released, false),
+            (KeyI, Pressed, false), (KeyI, Released, false),
             (KeyP, Pressed, false), (KeyP, Released, false),
             (KeyK, Pressed, false), (KeyK, Released, false),
             (KeyN, Pressed, false), (KeyN, Released, false),
@@ -385,13 +499,27 @@ pub(crate) mod tests
             engine.shared.input.keyboard_event(key, state, repeat);
         }
         engine.tick().unwrap();
-        let dt = engine.shared.time.prev_frame_duration();
         let user = &engine.shared.global_settings.user;
-        assert_eq!(user.screen_resolution_scale, 0.95);
+        assert!((user.screen_resolution_scale - 0.90).abs() < 0.00001);
         assert_ne!(user.shadows_enabled, initial_shadows);
-        assert!((user.mouse_sensitivity - (0.5 + 0.8 * dt)).abs() < 0.00001);
-        assert!((user.master_volume - (0.5 - 1.8 * dt)).abs() < 0.00001);
+        assert!((user.mouse_sensitivity - (0.5 + 0.4 / 60.0)).abs() < 0.00001);
+        assert!((user.master_volume - (0.5 - 0.9 / 60.0)).abs() < 0.00001);
         assert!(!engine.quit_requested());
+        engine.shared.input.keyboard_event(KeyM, Pressed, false);
+        engine.tick().unwrap();
+        let pressed_volume = engine.shared.global_settings.user.master_volume;
+        std::thread::sleep(std::time::Duration::from_millis(12));
+        engine.tick().unwrap();
+        let held_volume = engine.shared.global_settings.user.master_volume;
+        assert!(held_volume > pressed_volume);
+        engine.window_event(&winit::event::WindowEvent::Focused(false));
+        engine.tick().unwrap();
+        assert_eq!(engine.shared.global_settings.user.master_volume,held_volume);
+        engine.shared.runtime.block_on(engine.shared.global_settings.flush());
+        let saved: UserSettings = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(saved.master_volume,held_volume);
+        assert_eq!(saved.screen_resolution_scale,engine.shared.global_settings.user.screen_resolution_scale);
+        std::fs::remove_file(file).unwrap();
         engine.shared.input.keyboard_event(Escape, Pressed, false);
         engine.shared.input.keyboard_event(Escape, Released, false);
         engine.tick().unwrap();

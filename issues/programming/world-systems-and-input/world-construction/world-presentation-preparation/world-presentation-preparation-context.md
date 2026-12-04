@@ -41,3 +41,7 @@ The existing runtime asset value() assumes the backend object exists. Make GPU a
 [accepted] The descriptor holds a weak reference identifying the cache that supplied its spare actors and GPU dependencies. This lets construction reject a different engine before refilling the spare or binding a pipeline from another device. The weak reference avoids a cache–descriptor ownership cycle. Both GPU loaders are registered on every host. Their unavailable branch precedes BSP requests and cubemap file access.
 
 The CPU-only scanner request and repeated cache lookup resolve to the same typed unavailable pipeline. A missing cubemap resolves without file reads on that host. A graphical map with a missing required cube face fails and reports the face path. Closing a configured GPU publisher fails the waiting map load. Rejected compositions preserve the current root and presentation and allow retry on the existing descriptor. See the [stage verification](../world-construction-context.md#реализация-и-проверка-2026-12-03).
+
+## 2026-12-04 — Закрытие ревью
+
+[accepted] Автор подтвердил приёмку создания разных экземпляров из одного подготовленного дескриптора при ревью 3 декабря.

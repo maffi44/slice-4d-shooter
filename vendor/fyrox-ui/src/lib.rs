@@ -1561,6 +1561,12 @@ impl UserInterface {
         self.drawing_context.elapsed_time = elapsed_time;
     }
 
+    /// Refresh picking geometry after temporarily laying out the displayed image extent.
+    pub fn refresh_hit_geometry(&mut self) {
+        self.draw();
+        self.need_render = true;
+    }
+
     fn draw(&mut self) {
         self.drawing_context.clear();
         draw_node(
@@ -2674,6 +2680,11 @@ impl UserInterface {
         }
     }
 
+    /// The node picked by the last pointer event.
+    pub fn picked_node(&self) -> Handle<UiNode> {
+        self.picked_node
+    }
+
     pub fn captured_node(&self) -> Handle<UiNode> {
         self.captured_node
     }
@@ -2704,7 +2715,24 @@ impl UserInterface {
 
     /// Reset transient platform input state when the window loses focus.
     pub fn window_focus_lost(&mut self) {
+        self.keyboard_focus_lost();
+        self.cancel_pointer();
+    }
+
+    /// End keyboard routing while preserving the independent pointer route.
+    pub fn keyboard_focus_lost(&mut self) {
         self.request_focus(self.root_canvas);
+        self.keyboard_modifiers = Default::default();
+    }
+
+    /// Abandon capture and drag without activating the picked widget or changing keyboard focus.
+    pub fn cancel_pointer(&mut self) {
+        if self.captured_node.is_some() {
+            self.post(self.captured_node, WidgetMessage::PointerCancelled);
+        }
+        if self.picked_node.is_some() {
+            self.post(self.picked_node, WidgetMessage::MouseLeave);
+        }
         self.release_mouse_capture();
         self.try_set_picked_node(Handle::NONE);
         self.mouse_state = Default::default();
@@ -2713,7 +2741,6 @@ impl UserInterface {
         }
         self.drag_context = Default::default();
         self.cursor_icon = CursorIcon::Default;
-        self.keyboard_modifiers = Default::default();
     }
 
     /// A background press dismisses focused controls and popups without beginning

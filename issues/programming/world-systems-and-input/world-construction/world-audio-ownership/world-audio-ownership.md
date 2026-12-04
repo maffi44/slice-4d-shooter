@@ -1,9 +1,10 @@
 # Give each audible world its own listener and sources
 
-- **Status:** Implemented — awaiting author review
+- **Status:** Closed
 - **Priority:** High
-- **Complexity:** Complex
 - **Created:** 2026-12-02
+- **Closed:** 2026-12-03
+- **Resolution:** Done
 - **Parent:** [Parent task](../)
 - **Design context:** [World systems and owner-supplied input](../../)
 

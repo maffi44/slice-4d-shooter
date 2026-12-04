@@ -133,6 +133,8 @@ pub enum WidgetMessage {
     ///
     /// Direction: **From UI**.
     MouseLeave,
+    /// The pointer source or its route disappeared during a gesture.
+    PointerCancelled,
 
     /// Initiated when the cursor enters geometry of a widget.
     ///
