@@ -5,14 +5,10 @@
 
 #![windows_subsystem = "windows"]
 
-mod engine;
-mod actor;
-mod read_args;
+mod game_client;
 mod winsparkle;
 
-use engine::main_loop::MainLoop;
-
-use crate::read_args::read_args;
+use slice_4d_shooter::read_args::read_args;
 
 #[cfg(not(debug_assertions))]
 use blink_alloc::GlobalBlinkAlloc;
@@ -23,15 +19,10 @@ static GLOBAL_ALLOC: GlobalBlinkAlloc = GlobalBlinkAlloc::new();
 
 fn main() -> Result<(), String> {
     env_logger::init();
+    let args = read_args(true);
 
     #[cfg(target_os = "windows")]
     winsparkle::init();
 
-    let args = read_args();
-
-    let start_level = args.specific_level.unwrap_or("capture_the_flag_map".to_string());
-
-    let loading = engine::load(start_level, args.graphic_backend, args.headless);
-
-    MainLoop::run(loading)
+    game_client::run(args)
 }

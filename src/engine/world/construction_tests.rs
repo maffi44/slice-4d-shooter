@@ -5,21 +5,29 @@ use super::*;
 use fyrox_ui::image::Image;
 use winit::{event::ElementState, keyboard::KeyCode};
 
+use crate::engine::{
+    Engine, shared_systems::global_settings::{GlobalSettings, UserSettings}, tests::loaded_headless_map,
+};
+
+fn use_temporary_settings(engine: &mut Engine) -> std::path::PathBuf {
+    let file = std::env::temp_dir().join(format!("slice-settings-{}.json", fyrox_core::uuid::Uuid::new_v4()));
+    let _runtime = engine.shared.runtime.enter();
+    engine.shared.global_settings = GlobalSettings::with_user_settings_file(file.clone());
+    file
+}
+
+fn read_saved_settings(file: std::path::PathBuf) -> UserSettings {
+    let saved = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    std::fs::remove_file(file).unwrap();
+    saved
+}
+
 #[test]
 fn failed_root_request_exits_headless_and_flushes_the_last_settings() {
-    use crate::engine::{
-        Engine, main_loop::MainLoop, shared_systems::global_settings::{GlobalSettings, UserSettings},
-        tests::loaded_headless_map,
-    };
-
     let mut engine = Engine::new(loaded_headless_map(), None).unwrap();
     let foreign = loaded_headless_map();
     let map = foreign.descriptor.level_key.clone();
-    let file = std::env::temp_dir().join(format!("slice-settings-{}.json", fyrox_core::uuid::Uuid::new_v4()));
-    {
-        let _runtime = engine.shared.runtime.enter();
-        engine.shared.global_settings = GlobalSettings::with_user_settings_file(file.clone());
-    }
+    let file = use_temporary_settings(&mut engine);
     let initial_shadows = engine.shared.global_settings.user.shadows_enabled;
     let messenger = &mut engine.root_world.as_mut().unwrap().messenger;
     messenger.send_to_outer_world(OuterWorldMessage::ToggleShadows);
@@ -27,11 +35,29 @@ fn failed_root_request_exits_headless_and_flushes_the_last_settings() {
     messenger.send_to_outer_world(OuterWorldMessage::ToggleShadows);
     messenger.send_to_outer_world(OuterWorldMessage::QuitApplication);
 
-    let error = MainLoop::run_headless(engine).unwrap_err();
+    let error = crate::headless_tick_loop::run(engine).unwrap_err();
     assert_eq!(error, format!("Cannot replace root world: {map}: descriptor belongs to a different host"));
-    let saved: UserSettings = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    std::fs::remove_file(file).unwrap();
-    assert_eq!(saved.shadows_enabled, !initial_shadows);
+    assert_eq!(read_saved_settings(file).shadows_enabled, !initial_shadows);
+}
+
+#[test]
+fn headless_root_replacement_and_quit_save_the_last_settings() {
+    let loaded = loaded_headless_map();
+    let destination = loaded.descriptor.clone();
+    let mut engine = Engine::new(loaded, None).unwrap();
+    let file = use_temporary_settings(&mut engine);
+    let initial_shadows = engine.shared.global_settings.user.shadows_enabled;
+    let old = &mut engine.root_world.as_mut().unwrap().messenger;
+    old.send_to_outer_world(OuterWorldMessage::ReplaceRootWorld(destination));
+    old.send_to_outer_world(OuterWorldMessage::QuitApplication);
+    engine.tick().unwrap();
+    assert!(!engine.quit_requested()); // The old root and its remaining messages were dropped.
+    let root = engine.root_world.as_mut().unwrap();
+    assert!(root.graphics.is_none() && root.audio.is_none());
+    root.messenger.send_to_outer_world(OuterWorldMessage::ToggleShadows);
+    root.messenger.send_to_outer_world(OuterWorldMessage::QuitApplication);
+    crate::headless_tick_loop::run(engine).unwrap();
+    assert_eq!(read_saved_settings(file).shadows_enabled, !initial_shadows);
 }
 
 /// Run the same CTF player tick in both instances and inspect its outbound messages before delivery.

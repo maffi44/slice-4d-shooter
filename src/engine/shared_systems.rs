@@ -76,7 +76,6 @@ impl EngineSharedSystems
     /// Before the root world's simulate.
     pub fn pre_simulate(&mut self)
     {
-        self.input.collect_gamepad_input();
         self.time.start_of_frame();
         self.net.tick();
         if let Some(audio) = &self.audio { audio.update(); }

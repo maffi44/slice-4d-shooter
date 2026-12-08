@@ -40,7 +40,8 @@ These principles come from the [refactoring context](issues/programming/engine-r
 
 | Location | Responsibility |
 |---|---|
-| `src/engine.rs`, `src/engine/` | Engine, main loop, Transform |
+| `src/lib.rs`, `src/game_client.rs`, `src/game_headless/` | Shared engine/actor library, graphical startup and standalone simulation executable. Engine unit tests include the headless executable's tick loop to exercise shutdown with private root messages. |
+| `src/engine.rs`, `src/engine/` | Engine, loader, winit application runner, Transform |
 | `src/engine/shared_systems/` | Raw host input, audio device, settings, timing, transport, resource loading, GPU/render scheduler |
 | `src/engine/world.rs`, `src/engine/world/` | Per-world action bindings, logical pointer, actors, messenger, physics, time, descriptor, effects, optional graphics (renderer and UI), Direct audio |
 | `src/actor/` | Game actors and devices; player gameplay constants in `main_player/constants.rs` |
@@ -53,7 +54,7 @@ These principles come from the [refactoring context](issues/programming/engine-r
 
 Document module-placement exceptions both at the module declaration and here.
 
-Read [Engine architecture](docs/engine-architecture.md) for execution order, ownership, actor extension steps, map lookup, rendering and networking. `engine::load(level, backend, headless)` returns an `EngineLoader`, passed to `MainLoop::run`; `Engine::new` consumes completed loading data. Startup state belongs to the loader, not Engine (see [startup context](issues/programming/nonblocking-engine-startup/)). A ready descriptor constructs independent instances through `construct_world(WorldConfig { graphics, audio }, shared)`. Actors may own nested worlds. Each world selects its own graphics and Direct audio. Shared host systems live once per app. Actors message other actors through `Messenger` and access shared systems directly. Messages and commands are delivered in one FIFO sending order; state updates do not commute, so preserve that order: [message ordering](issues/programming/message-ordering/).
+Read [Engine architecture](docs/engine-architecture.md) for execution order, ownership, actor extension steps, map lookup, rendering and networking. `engine::load(runtime, level, device_request)` returns an `EngineLoader`. The graphical clients pass these arguments to `MainLoop::run`, which opens the winit event loop before starting the loader. The `game-headless` binary calls `wait()`, constructs the engine and schedules its ticks. Startup state belongs to the loader, not Engine (see [startup context](issues/programming/nonblocking-engine-startup/)). A ready descriptor constructs independent instances through `construct_world(WorldConfig { graphics, audio }, shared)`. Actors may own nested worlds. Each world selects its own graphics and Direct audio. Shared host systems live once per app. Actors message other actors through `Messenger` and access shared systems directly. Messages and commands are delivered in one FIFO sending order; state updates do not commute, so preserve that order: [message ordering](issues/programming/message-ordering/).
 
 ## Build and run
 
@@ -64,13 +65,13 @@ cargo test --workspace --locked
 cargo check --target x86_64-pc-windows-gnu --bins --locked
 cargo run --release --bin game-client -- -l capture_the_flag_map
 cargo run --release --bin game-client -- -b vulkan
-cargo run --release --bin game-client-without-autoupdate -- --headless
+cargo run --release --bin game-headless -- -l capture_the_flag_map
 ```
 
 - `.cargo/config.toml` forces Linux target `x86_64-unknown-linux-gnu`; output is `target/<target>/<profile>/`. Other platforms need an explicit target. Windows GNU checking needs its toolchain; MSVC cannot be checked here without its C toolchain (`ring`).
 - Linux dependencies: `build-essential pkg-config libasound2-dev`. See [README](README.md) for platform/server commands and hosting.
-- Three client bins: shipped `game-client` (Windows GUI subsystem, updater), `game-client-with-windows-command-line` (Windows console, updater), `game-client-without-autoupdate` (console, no updater). Keep all compiling. CI currently builds only the shipped client.
-- CLI: `-b/--backend vulkan|dx12|metal`, `-l/--level <name>`, `--headless`, `-v/--version`; default map `capture_the_flag_map`. Cargo features and instance selection enable Vulkan, DX12 and Metal. See [OpenGL removal](issues/programming/opengl-context-contention/) and [native dependency cleanup](issues/programming/dependency-and-build-cleanup/). Headless has no window, GPU, rendering or sound device. First graphical launch compiles shaders and can be slow.
+- Three graphical client bins: shipped `game-client` (Windows GUI subsystem, updater), `game-client-with-windows-command-line` (Windows console, updater), `game-client-without-autoupdate` (console, no updater). The fourth bin, `game-headless`, runs simulation in a console. Keep all four compiling. CI currently builds only the shipped client.
+- All four accept `-l/--level <name>`, `-v/--version` and `-h/--help`. The default map is `capture_the_flag_map`. The graphical bins also accept `-b/--backend vulkan|dx12|metal`. Cargo features and instance selection enable Vulkan, DX12 and Metal. See [OpenGL removal](issues/programming/opengl-context-contention/) and [native dependency cleanup](issues/programming/dependency-and-build-cleanup/). `game-headless` opens no window, GPU, sound device or gamepad. First graphical launch compiles shaders and can be slow.
 - Windows branch of `build.rs` embeds the icon and copies `WinSparkle.dll` next to the exe. Wasm support was removed in `f3e2128`. The [dependency cleanup](issues/programming/dependency-and-build-cleanup/) removed direct browser dependencies from the native client.
 - CTF captures the cursor on startup and return from Alt+Tab. Hotkeys: `Esc` exits, `Enter` or left click requests capture again, `i`/`O` render scale, `P` shadows, `G` online (HUD still says P), `J`/`K` sensitivity, `N`/`M` volume. User preferences load next to the exe first, then platform config (`~/.config/slice4d/user_settings.json` on Linux); connection settings are embedded, overridable next to the exe.
 - Automated tests cover shared protocol wire compatibility, vendored Matchbox (requires local sockets), client settings-write ordering/shutdown, resource retention, shared map requests, independent actor construction and map load failure. WorldInput regressions cover profile validation, ordered actions, independent worlds and synthetic pointer plus window text in Fyrox. Targeted regressions exercise CTF scanner contacts and messages, silent weapon actions, Direct mix isolation and graphical HUDs. The ignored Vulkan offscreen test compares actual output pixels. No standalone test-suite or performance-instrumentation task was requested in the 2026-11-16 review response.

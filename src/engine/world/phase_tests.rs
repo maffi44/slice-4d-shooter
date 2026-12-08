@@ -18,7 +18,7 @@ use physics::{
     physics_system_data::ShapeType,
 };
 
-pub(crate) struct PhaseProbe {
+pub struct PhaseProbe {
     id: ActorID,
     transform: Transform,
     area: Area,

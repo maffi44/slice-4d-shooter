@@ -68,7 +68,6 @@ pub struct InputSystem {
     pub(in crate::engine) window_ime_requested: bool,
     modifiers: ModifiersState,
     initial_modifiers: ModifiersState,
-    gilrs: gilrs::Gilrs,
 }
 
 impl InputSystem {
@@ -78,7 +77,6 @@ impl InputSystem {
             window_ime_requested: false,
             modifiers: Default::default(),
             initial_modifiers: Default::default(),
-            gilrs: gilrs::Gilrs::new().unwrap(),
         }
     }
 
@@ -171,31 +169,17 @@ impl InputSystem {
         });
     }
 
-    pub(super) fn collect_gamepad_input(&mut self) {
+    pub(in crate::engine) fn gamepad_event(&mut self, event: gilrs::Event) {
         use gilrs::EventType::*;
         use ElementState::{Pressed, Released};
-        while let Some(event) = self.gilrs.next_event() {
-            let device = usize::from(event.id);
-            self.events.push(match event.event {
-                ButtonPressed(button, _) => RawEvent::PadButton {
-                    device,
-                    button,
-                    state: Pressed,
-                },
-                ButtonReleased(button, _) => RawEvent::PadButton {
-                    device,
-                    button,
-                    state: Released,
-                },
-                AxisChanged(axis, value, _) => RawEvent::PadAxis {
-                    device,
-                    axis,
-                    value,
-                },
-                Disconnected => RawEvent::Disconnected(InputDevice::Gamepad(device)),
-                _ => continue,
-            });
-        }
+        let device = usize::from(event.id);
+        self.events.push(match event.event {
+            ButtonPressed(button, _) => RawEvent::PadButton { device, button, state: Pressed },
+            ButtonReleased(button, _) => RawEvent::PadButton { device, button, state: Released },
+            AxisChanged(axis, value, _) => RawEvent::PadAxis { device, axis, value },
+            Disconnected => RawEvent::Disconnected(InputDevice::Gamepad(device)),
+            _ => return,
+        });
     }
 
     #[cfg(test)]

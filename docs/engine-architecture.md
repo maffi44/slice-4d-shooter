@@ -1,6 +1,6 @@
 # Engine architecture reference
 
-Implementation reference updated 2026-12-03. For working rules see [AGENTS.md](../AGENTS.md); for task status see the [open tasks](../issues/open-tasks.md).
+Implementation reference updated 2026-12-08. For working rules see [AGENTS.md](../AGENTS.md); for task status see the [open tasks](../issues/open-tasks.md).
 
 ## Engine architecture (`src/engine.rs`, `src/engine/main_loop.rs`)
 
@@ -11,25 +11,28 @@ The design, its rationale and history are in [engine-refactoring-world-isolation
 Startup is separate from simulation ([decision and implementation context](../issues/programming/nonblocking-engine-startup/)):
 
 ```rust
-let loading = engine::load(start_level, args.graphic_backend, args.headless);
-MainLoop::run(loading)?;
+// Graphical client
+let device_request = EngineDeviceRequest {
+    graphics: GraphicsRequest::Window { backend: args.graphic_backend },
+    audio: true,
+};
+MainLoop::run(runtime, args.start_level, device_request)?;
 ```
 
-- `engine::load` returns `EngineLoader`. It starts async map/settings loading and GPU instance discovery concurrently; a dedicated loading thread prepares shared systems (including audio and input), coordinates dependencies and owns intermediate handles. The loader thread uses the shared Tokio runtime to drive GPU initialization. The ready shared systems retain that runtime.
-- Graphical `MainLoop` owns the winit application. First `resumed` creates the window (duplicate resumes are guarded). The loader requests a surface through its result channel; only window/surface creation happens in the event-loop callback, preserving Metal's main-thread requirement. Adapter/device, shared GPU resources, UI/upscale pipelines and world pipelines are built off that thread. CPU map preparation overlaps GPU discovery; world GPU finalization requires the device.
+- Each executable creates the Tokio runtime with `engine::create_runtime()` and transfers it to `engine::load(runtime, level, device_request)`. Map/settings loading overlaps any requested GPU discovery. A dedicated loading thread coordinates dependencies and attempts to open audio only when requested. The ready shared systems own the runtime.
+- Graphical `MainLoop` opens the winit event loop before starting the loader or opening input devices. An unavailable display returns an error before device initialization. First `resumed` creates the window (duplicate resumes are guarded). The loader requests a surface through its result channel; only window/surface creation happens in the event-loop callback, preserving Metal's main-thread requirement. Adapter/device, shared GPU resources, UI/upscale pipelines and world pipelines are built off that thread. CPU map preparation overlaps GPU discovery; world GPU finalization requires the device.
 - Loading uses `ControlFlow::Wait`. A queued result followed by `EventLoopProxy::send_event(AppEvent::Loading)` wakes `user_event`; there are no polling simulation ticks. Results queued before the proxy/first resume are drained after window creation. The render thread can show the splash once ready; the window is initially blank.
 - On success, `Engine::new(LoadedEngine, window)` consumes the completed load and activates the root world. The loading object is dropped, simulation timing is initialized, and `WaitUntil` starts regular ticks. Latest window dimensions are applied at activation. Initial actor construction and required sound decoding have already finished when the descriptor is published.
 - Close during loading hides the window immediately and requests cancellation between stages. The event loop continues dispatching until already-started blocking work finishes and releases its resources; then it exits. A driver call cannot be forcibly aborted. Queued surface replies are dropped before joining a loader, preventing a shutdown wait on an unanswered main-thread request. Worker failures/panics become a terminal loading error, not an endless loading state. MainLoop retains the final window owner through cleanup.
-- Headless waits for the same loader's result with no winit/window/GPU/rendering/sound device, constructs Engine, then runs the plain tick loop. Game logic is the same.
+- `game-headless` passes `EngineDeviceRequest { graphics: GraphicsRequest::Disabled, audio: false }`. GPU resource loaders resolve with `GpuUnavailable`. The binary calls `loader.wait()` on its main thread, consumes the result with `Engine::new(loaded, None)`, then runs the common tick and sleeps for the remaining tick period. A blocking caller that receives a window surface request releases the worker and gets an error.
+- On initial activation and root replacement, the engine uses the current window size for graphics and selects Direct audio when a device opened. A graphical process can continue silently after audio initialization fails. Both runners save and flush settings on a normal exit or a failed mandatory root transition.
 
-Startup interprets `--headless` and selects the event loop and host devices. A graphical root requests its window-sized view and selects Direct if the audio device opened. A headless root requests a simulation with both outputs disabled. Every world can access the shared transport.
-
-**Module layout mirrors the architecture:** `src/engine/shared_systems.rs` + `src/engine/shared_systems/` (audio, global_settings, input, net, render, resources, time) hold the shared systems; `src/engine/world.rs` + `src/engine/world/` (actors, messenger, input, physics, time, world_descriptor, static_object, effects, render, ui, audio) hold the per-world parts; `src/engine/loader.rs` (initialization), `src/engine/main_loop.rs` (application runner) and `src/engine/transform.rs` belong to the engine as a whole. `src/game_client_main.rs` is only the entry point (args, logger, allocator, auto-updater, `engine::load(start_level, backend, headless)` + `MainLoop::run(loading)`). See [repository map and placement rules](../AGENTS.md#repository-map).
+The package library contains the shared engine and actors. The three graphical entry points share `src/game_client.rs` and the winit runner in `src/engine/main_loop.rs`. The console executable owns its startup and tick loop in `src/game_headless/`. See the [host split](../issues/programming/world-systems-and-input/headless-engine-binary/) and the [repository map](../AGENTS.md#repository-map).
 
 **`EngineSharedSystems`** (`src/engine/shared_systems.rs`), once per application, all `pub` fields:
 - `global_settings: GlobalSettings`: `user` (`user_settings.json`: sensitivity, volume, render scale, shadows, `target_render_frame_rate`; loaded next to the executable first, otherwise in the platform config dir; saved to the selected path) + `connection` (compiled in from `src/assets/settings/connection_settings.json`, overridable only by a `connection_settings.json` next to the executable)
 - `time: GlobalTimeSystem`: engine tick timing, counters, wall clock (no session time)
-- `input: InputSystem` collects ordered winit input and polls gilrs once per host tick. World owners borrow `shared.input.raw_events()` until the end of that tick.
+- `input: InputSystem` stores the ordered raw events. The winit runner feeds window/device events and owns gilrs. It opens the gamepad backend on the runtime’s blocking pool and receives the result through its event loop. Immediately before each engine tick it appends all pending gamepad events. If gilrs cannot open, keyboard and mouse remain available. World owners borrow `shared.input.raw_events()` until the end of that tick.
 - `net: NetSystem`: transport only (connection handles, WebSocket/WebRTC, raw packets)
 - `resources`: the actor-facing `ResourceLoader` for the application cache
 - `audio: Option<AudioSystem>` owns the output device and attaches pending buffers for audible worlds. The master volume is stored in user settings.
@@ -86,7 +89,7 @@ A session request pins the shared handle until shutdown, including promotion aft
 
 Engine tick (`Engine::tick`), target 60 Hz (`GlobalTimeSystem::new(60)`). Note: The average period is currently a bit longer than 16.(6) ms, see [engine-tick-rate](../issues/programming/engine-tick-rate/):
 
-1. `shared.pre_simulate()` collects gamepad input, starts frame timing, polls the network and updates audio.
+1. `shared.pre_simulate()` starts frame timing, polls the network and updates audio.
 2. `resource_system.update(shared.time.prev_frame_duration())` advances cache expiry.
 3. Feed the root actions and UI from the raw batch, call `root_world.simulate(&mut shared)`, then handle the root world's `OuterWorldMessage`s (quit, replace root world, ...)
 4. `shared.post_simulate()` flushes the network, clears tick input and finishes frame timing.

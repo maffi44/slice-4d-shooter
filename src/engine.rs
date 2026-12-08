@@ -9,7 +9,7 @@ pub mod transform;
 pub mod main_loop;
 mod loader;
 
-pub use loader::{load, EngineLoader, LoadedEngine};
+pub use loader::{create_runtime, load, EngineDeviceRequest, EngineLoader, GraphicsRequest, LoadedEngine};
 
 use std::sync::Arc;
 
@@ -53,7 +53,7 @@ impl WindowCursorGrab {
 ///
 /// The engine knows only the root world. Nested worlds are owned and simulated by actors.
 ///
-/// Created only after EngineLoader has finished. MainLoop owns event delivery and tick scheduling.
+/// Created only after EngineLoader has finished. The caller owns event delivery and tick scheduling.
 pub struct Engine
 {
     // Drop worlds and shared systems (including the render thread) before the window.
@@ -151,7 +151,8 @@ impl Engine
         self.quit_requested
     }
 
-    fn save_settings_on_shutdown(&self)
+    /// Save the final snapshot and wait for earlier writes on the executable's main thread.
+    pub fn save_settings_on_shutdown(&self)
     {
         self.shared.global_settings.save();
         self.shared.runtime.block_on(self.shared.global_settings.flush());

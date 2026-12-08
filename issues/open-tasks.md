@@ -6,8 +6,6 @@ Sorted by priority, then status group (awaiting review → decision pending → 
 
 | Task | Priority | Complexity | Status | Created | Review |
 |---|---|---|---|---|---|
-| [Let the world owner select presentation systems and supply input](programming/world-systems-and-input/) | High | Very complex | Open — design pending | 2026-12-02 | — |
-| [Run the headless engine in its own binary](programming/world-systems-and-input/headless-engine-binary/) | High | Complex | Open — design pending | 2026-12-03 | — |
 | [Design the player actor architecture](programming/player-actor-architecture/) | High | Very complex | Open — design pending | 2026-12-04 | — |
 | [Replace the main actor with world cameras](programming/world-cameras/) | High | Complex | Open — design pending | 2026-12-08 | — |
 | [In-world 4D screens](programming/in-world-4d-screens/) | High | Very complex | Backlog — design pending | 2026-11-12 | — |
@@ -64,7 +62,6 @@ Estimates cover the work and verification described in each task. Within each gr
 
 ### Complex
 
-- [Run the headless engine in its own binary](programming/world-systems-and-input/headless-engine-binary/)
 - [Replace the main actor with world cameras](programming/world-cameras/)
 - [Do not silently ignore panics in background threads and tasks](programming/unobserved-panics/)
 - [Research surface presentation, frame pacing and graphics menu settings](programming/vsync-research/)
@@ -80,7 +77,6 @@ Estimates cover the work and verification described in each task. Within each gr
 
 ### Very complex
 
-- [Let the world owner select presentation systems and supply input](programming/world-systems-and-input/)
 - [Design the player actor architecture](programming/player-actor-architecture/)
 - [In-world 4D screens](programming/in-world-4d-screens/)
 - [Authoritative server and transport](programming/network-authoritative-server-and-transport/)

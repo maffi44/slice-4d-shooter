@@ -163,6 +163,14 @@ On Linux, check the client version from the repository root:
 
 For the Windows build command above, run `target\x86_64-pc-windows-msvc\release\game-client-without-autoupdate.exe`; for Apple Silicon, run `target/aarch64-apple-darwin/release/game-client`. Pass the same CLI options to the chosen executable.
 
+To build and run the simulation without a display, GPU, sound device or gamepad on Linux, use the separate console executable. On Windows or macOS add the target option from the build commands above before `--`.
+
+```bash
+cargo run --release --bin game-headless -- -l capture_the_flag_map
+```
+
+The simulation uses the same maps and ticks as the graphical client. Existing scripts that pass `--headless` or `-headless` must invoke `game-headless` directly. Building it uses the same package dependencies as the graphical clients.
+
 If you are going to connect to the official servers, then the version of the game client **must match the version** of the **[latest release](https://github.com/maffi44/slice-4d-shooter/releases)** of the game.
 
 Actors and devices receive a resource loader in their constructors and access it as `shared.resources` during ticks. To embed a gameplay sound, place its WAV under `src/assets/sounds/` and use `load(embedded_asset!("sounds/name.wav"), retention)` in its constructor. Cargo generates a catalog from these markers and embeds each marked path once per client binary. Instances share decoded buffers for the session. Explicit WAV and PNG requests decode shared CPU data on every host. Each cached map keeps one actor set ready for its next activation. While a destination map loads, the current world continues ticking, including in older maps with `async_load: false`.
@@ -174,12 +182,12 @@ After launching the graphical client, GPU initialization and initial-map prepara
 
 If the FPS of the game client is **too low**, you can press the `i` key (each tap reduces the screen resolution by 5 percent) to lower the rendering resolution.
 
-Command-line options of the game client:
+The executables accept the following command-line options.
 
-*   `-b`, `--backend <vulkan|dx12|metal>`: graphics backend (selected automatically by default);
-*   `-l`, `--level <name>`: start a specific map (default: `capture_the_flag_map`);
-*   `--headless`: run without a window, rendering and sound;
-*   `-v`, `--version`: print the client version.
+*   `-b`, `--backend <vulkan|dx12|metal>` selects the graphics backend for a graphical client (default is automatic).
+*   `-l`, `--level <name>` starts a specific map (default is `capture_the_flag_map`).
+*   `-h`, `--help` prints the options for the chosen executable.
+*   `-v`, `--version` prints the client version.
 
 Native rendering requires Vulkan (Linux/Windows), DirectX 12 (Windows), or Metal (macOS), with a compatible GPU and driver. OpenGL is no longer supported, including automatic fallback; `-b gl` exits with an explanatory error. Asynchronous resource/pipeline loading is retained. While the window is hidden, simulation continues and the renderer periodically flushes queued GPU uploads. See [the backend decision](issues/programming/opengl-context-contention/).
 

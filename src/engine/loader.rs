@@ -7,7 +7,7 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-use tokio::sync::watch;
+use tokio::{runtime::Runtime, sync::watch};
 use winit::{dpi::PhysicalSize, event_loop::EventLoopProxy, window::Window};
 
 use super::{
@@ -17,19 +17,43 @@ use super::{
     shared_systems::resources::{ResourceSystem, Retention, WorldResource},
 };
 
-/// Starts async map/settings loading and GPU driver discovery in parallel. No window or Engine yet.
-/// MainLoop supplies the window surface and consumes the completed load.
-pub fn load(initial_world: String, graphic_backend: Option<wgpu::Backend>, headless: bool) -> EngineLoader
+pub enum GraphicsRequest
 {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
+    Disabled,
+    /// The window runner supplies the surface. A missing backend selects the platform default.
+    Window { backend: Option<wgpu::Backend> },
+}
+
+/// Devices to initialize once for the host. Worlds choose from the devices that opened.
+pub struct EngineDeviceRequest
+{
+    pub graphics: GraphicsRequest,
+    /// Attempt to open the output device. A device error leaves audio unavailable.
+    pub audio: bool,
+}
+
+pub fn create_runtime() -> Result<Runtime, std::io::Error>
+{
+    tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
         .build()
-        .expect("ERROR: can't build the tokio async runtime");
+}
 
+/// Starts map/settings loading and any requested device initialization in parallel.
+/// Window graphics require the event-loop thread to service surface requests.
+pub fn load(runtime: Runtime, initial_world: String, device_request: EngineDeviceRequest) -> EngineLoader
+{
     log::info!("engine loader: loading '{}'", initial_world);
     let settings = runtime.spawn(GlobalSettings::load());
-    let instance = (!headless).then(|| runtime.spawn_blocking(move || GpuContext::create_instance(graphic_backend)));
+    let (graphics, gpu_receiver) = match device_request.graphics {
+        GraphicsRequest::Disabled => (None, None),
+        GraphicsRequest::Window { backend } => {
+            let (sender, receiver) = watch::channel(None);
+            let instance = runtime.spawn_blocking(move || GpuContext::create_instance(backend));
+            (Some((instance, sender)), Some(receiver))
+        }
+    };
 
     let (sender, receiver) = mpsc::channel();
     let wake = Arc::new(OnceLock::new());
@@ -40,15 +64,15 @@ pub fn load(initial_world: String, graphic_backend: Option<wgpu::Backend>, headl
     // In particular, runtime destruction must not happen inside a Tokio async task.
     let worker = thread::Builder::new().name("engine-loader".into()).spawn(move || {
         let result = catch_unwind(AssertUnwindSafe(|| -> Result<Option<LoadedEngine>, String> {
-            let (gpu_sender, gpu_receiver) = watch::channel(None);
-            let resource_system = ResourceSystem::new(runtime.handle().clone(), (!headless).then_some(gpu_receiver));
+            let resource_system = ResourceSystem::new(runtime.handle().clone(), gpu_receiver);
             let mut resources = resource_system.loader();
             let initial = resources.load::<WorldResource>(&initial_world, Retention::WhileUsed);
             let settings = runtime.block_on(settings).map_err(|error| error.to_string())?;
-            let audio = if headless { None } else { super::shared_systems::audio::AudioSystem::open() };
+            if *worker_cancelled.borrow() { return Ok(None); }
+            let audio = if device_request.audio { super::shared_systems::audio::AudioSystem::open() } else { None };
             let mut shared = EngineSharedSystems::new(audio, runtime, settings, resources);
 
-            if let Some(instance) = instance
+            if let Some((instance, gpu_sender)) = graphics
             {
                 let instance = shared.runtime.block_on(instance).map_err(|error| error.to_string())?;
                 if *worker_cancelled.borrow() { return Ok(None); }
@@ -102,14 +126,13 @@ pub fn load(initial_world: String, graphic_backend: Option<wgpu::Backend>, headl
         publish(&sender, &worker_wake, LoadEvent::Finished(result));
     }).expect("ERROR: can't spawn the engine loading thread");
 
-    EngineLoader { headless, receiver: Some(receiver), worker: Some(worker), wake, cancelled }
+    EngineLoader { receiver: Some(receiver), worker: Some(worker), wake, cancelled }
 }
 
 /// Owns only the lifetime of initialization, including cancellation and intermediate handoffs.
-/// Dropped after Engine::new consumes LoadedEngine; no task handles remain in Engine.
+/// Consuming the result releases the loading worker; no startup handles remain in Engine.
 pub struct EngineLoader
 {
-    pub(super) headless: bool,
     pub(super) receiver: Option<mpsc::Receiver<LoadEvent>>,
     worker: Option<JoinHandle<()>>,
     wake: Arc<OnceLock<EventLoopProxy<AppEvent>>>,
@@ -118,6 +141,19 @@ pub struct EngineLoader
 
 impl EngineLoader
 {
+    /// Wait on the calling thread when loading does not need a window surface.
+    pub fn wait(self) -> Result<LoadedEngine, String>
+    {
+        match self.receiver.as_ref().unwrap().recv() {
+            Ok(LoadEvent::Finished(result)) => result?.ok_or_else(|| "Engine loading was cancelled".into()),
+            Ok(LoadEvent::CreateSurface { reply, .. }) => {
+                drop(reply); // Release the worker before dropping and joining the loader.
+                Err("Window graphics require the window event loop".into())
+            }
+            Err(_) => Err("Engine loader disconnected".into()),
+        }
+    }
+
     pub(super) fn set_waker(&self, proxy: EventLoopProxy<AppEvent>)
     {
         self.wake.set(proxy).expect("the loader already has an event loop");

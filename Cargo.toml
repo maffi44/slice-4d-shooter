@@ -62,6 +62,10 @@ path="src/game_client_main_with_windows_command_line.rs"
 name="game-client-without-autoupdate"
 path="src/game_client_main_without_autoupdate.rs"
 
+[[bin]]
+name="game-headless"
+path="src/game_headless/main.rs"
+
 [build-dependencies]
 proc-macro2 = "1"
 syn = { version = "3", default-features = false, features = ["parsing"] }

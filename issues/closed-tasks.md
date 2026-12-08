@@ -6,6 +6,8 @@ Newest closure first. A task is listed here only after the author confirms its c
 
 | Task | Opened | Closed | Resolution |
 |---|---|---|---|
+| [Let the world owner select presentation systems and supply input](programming/world-systems-and-input/) | 2026-12-02 | 2026-12-08 | Done |
+| [Run the headless engine in its own binary](programming/world-systems-and-input/headless-engine-binary/) | 2026-12-03 | 2026-12-08 | Done |
 | [Define actor tick phases within a world](programming/world-systems-and-input/actor-tick-priority/) | 2026-12-02 | 2026-12-08 | Done |
 | [Supply ordered input to each world simulation step](programming/world-systems-and-input/world-step-input/) | 2026-12-02 | 2026-12-04 | Done |
 | [Select gameplay action bindings per world](programming/world-systems-and-input/world-step-input/world-action-bindings/) | 2026-12-02 | 2026-12-04 | Done |

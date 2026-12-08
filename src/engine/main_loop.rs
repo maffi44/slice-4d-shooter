@@ -6,7 +6,7 @@
 use std::{sync::{mpsc::TryRecvError, Arc}, time::Instant};
 
 use crate::engine::{
-    Engine, EngineLoader,
+    Engine, EngineDeviceRequest, EngineLoader,
     loader::{LoadEvent, WindowSurface},
     shared_systems::render::WindowPresentation,
 };
@@ -23,6 +23,7 @@ use winit::{
 pub struct MainLoop
 {
     state: State,
+    gamepad_input: Option<Box<gilrs::Gilrs>>,
     presentation: Option<WindowPresentation>,
     closing: bool,
     failure: Option<String>,
@@ -33,6 +34,7 @@ pub struct MainLoop
 pub(in crate::engine) enum AppEvent
 {
     Loading,
+    GamepadInputReady(Box<gilrs::Gilrs>),
     RenderStarted(WindowPresentation),
     ReplaceSurface,
     RenderFailed(String),
@@ -47,33 +49,28 @@ enum State
 
 impl MainLoop
 {
-    pub fn run(loading: EngineLoader) -> Result<(), String>
+    pub fn run(runtime: tokio::runtime::Runtime, initial_world: String, device_request: EngineDeviceRequest) -> Result<(), String>
     {
-        if loading.headless
-        {
-            let result = loading.receiver.as_ref().unwrap().recv()
-                .expect("ERROR: engine loader disconnected");
-            let LoadEvent::Finished(Ok(Some(loaded))) = result else {
-                if let LoadEvent::Finished(Err(error)) = result { return Err(error); }
-                return Err("Headless engine loading did not complete".into());
-            };
-            let engine = Engine::new(loaded, None).map_err(|error| error.to_string())?;
-            drop(loading);
-            return Self::run_headless(engine);
-        }
-
         let event_loop = EventLoop::<AppEvent>::with_user_event().build()
-            .expect("ERROR: can't create the event loop");
+            .map_err(|error| format!("Cannot create the window event loop: {error}"))?;
+        // Device discovery starts only once the display is available, off the event-loop thread.
+        let proxy = event_loop.create_proxy();
+        runtime.spawn_blocking(move || match gilrs::Gilrs::new() {
+            Ok(gamepad_input) => { let _ = proxy.send_event(AppEvent::GamepadInputReady(Box::new(gamepad_input))); }
+            Err(error) => log::warn!("Cannot open gamepad input: {error}"),
+        });
+        let loading = super::load(runtime, initial_world, device_request);
         loading.set_waker(event_loop.create_proxy());
         let mut main_loop = MainLoop {
             state: State::Loading(loading),
+            gamepad_input: None,
             closing: false,
             presentation: None,
             failure: None,
             window: None,
         };
         event_loop.set_control_flow(ControlFlow::Wait);
-        event_loop.run_app(&mut main_loop).expect("ERROR: the event loop failed");
+        let run_result = event_loop.run_app(&mut main_loop);
         if let State::Running(engine) = &main_loop.state
         {
             engine.save_settings_on_shutdown();
@@ -82,19 +79,7 @@ impl MainLoop
             log::error!("{error}");
             return Err(error);
         }
-        Ok(())
-    }
-
-    pub(super) fn run_headless(mut engine: Engine) -> Result<(), String>
-    {
-        let result = loop {
-            let next_tick = Instant::now() + engine.shared.time.target_frame_duration;
-            if let Err(error) = engine.tick() { break Err(error); }
-            if engine.quit_requested() { break Ok(()); }
-            std::thread::sleep(next_tick.saturating_duration_since(Instant::now()));
-        };
-        engine.save_settings_on_shutdown();
-        result
+        run_result.map_err(|error| format!("Window event loop failed: {error}"))
     }
 
     fn receive_loading_events(&mut self, event_loop: &winit::event_loop::ActiveEventLoop)
@@ -199,6 +184,7 @@ impl ApplicationHandler<AppEvent> for MainLoop
         {
             AppEvent::Loading => self.receive_loading_events(event_loop),
             _ if self.closing => {}
+            AppEvent::GamepadInputReady(gamepad_input) => self.gamepad_input = Some(gamepad_input),
             AppEvent::RenderStarted(presentation) => {
                 let window = self.window.as_ref().expect("renderer requires a window");
                 presentation.resize(window.inner_size());
@@ -227,6 +213,12 @@ impl ApplicationHandler<AppEvent> for MainLoop
             event_loop.set_control_flow(ControlFlow::WaitUntil(
                 Instant::now() + engine.shared.time.target_frame_duration
             ));
+            // Append gamepad input to the buffered window events immediately before this tick.
+            if let Some(gamepad_input) = &mut self.gamepad_input {
+                while let Some(event) = gamepad_input.next_event() {
+                    engine.shared.input.gamepad_event(event);
+                }
+            }
             if let Err(error) = engine.tick() {
                 self.failure = Some(error);
                 self.close(event_loop);
