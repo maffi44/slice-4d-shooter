@@ -24,7 +24,7 @@ use std::sync::Arc;
 use glam::UVec2;
 
 use crate::{
-    actor::{Actor, ActorID, Message, MessageType},
+    actor::{Actor, ActorID, ActorWrapper, Message, MessageType},
     engine::{
         world::physics::PhysicsSystem,
         shared_systems::EngineSharedSystems,
@@ -192,7 +192,7 @@ impl World
         world.messenger.add_main_actor(main_actor, &mut world.actors, &world.physics, &world.time, &world.input, &mut world.graphics, &mut world.audio, shared);
         world.messenger.add_actors(actors, &mut world.actors, &world.physics, &world.time, &world.input, &mut world.graphics, &mut world.audio, shared);
         world.messenger.start_world(&mut world.actors, &world.physics, &world.time, &world.input, &mut world.graphics, &mut world.audio, shared);
-        world.messenger.process_messages(&mut world.actors, &world.physics, &world.time, &mut world.input, &mut world.graphics, &mut world.audio, shared);
+        world.deliver_messages(shared);
 
         world.update_graphics(shared, 0.0);
         world
@@ -212,36 +212,49 @@ impl World
         self.graphics.as_ref().is_some_and(|g| g.ui.has_keyboard_focus())
     }
 
-    /// One full tick of this world: actors, messages, physics, messages, render data.
+    /// Each phase sees the actors left by the preceding FIFO drain.
     pub fn simulate(&mut self, shared: &mut EngineSharedSystems)
     {
         self.time.begin_simulate(&shared.time);
         self.input.begin_step(self.graphics.as_mut().map(|g| &mut g.ui));
 
-        {
-            let mut world = WorldContext {
-                input: &self.input,
-                main_actor_id: self.actors.main_actor_id(),
-                messenger: &mut self.messenger,
-                physics: &self.physics,
-                time: &self.time,
-                graphics: self.graphics.as_mut(),
-                audio: self.audio.as_mut(),
-            };
-
-            for (_, actor) in self.actors.iter_mut()
-            {
-                actor.tick(&mut world, shared);
-            }
-        }
-
-        self.messenger.process_messages(&mut self.actors, &self.physics, &self.time, &mut self.input, &mut self.graphics, &mut self.audio, shared);
-
+        self.run_actor_phase(shared, ActorWrapper::pre_tick);
+        self.deliver_messages(shared);
+        self.run_actor_phase(shared, ActorWrapper::tick);
+        self.deliver_messages(shared);
         self.physics.process_physics(&mut self.actors, self.time.delta(), &mut self.messenger);
-
-        self.messenger.process_messages(&mut self.actors, &self.physics, &self.time, &mut self.input, &mut self.graphics, &mut self.audio, shared);
+        self.deliver_messages(shared);
+        self.run_actor_phase(shared, ActorWrapper::post_physics_tick);
+        self.deliver_messages(shared);
 
         self.update_graphics(shared, self.time.delta());
+    }
+
+    fn run_actor_phase(
+        &mut self,
+        shared: &mut EngineSharedSystems,
+        callback: impl Fn(&mut ActorWrapper, &mut WorldContext, &mut EngineSharedSystems),
+    )
+    {
+        let mut world = WorldContext {
+            input: &self.input,
+            main_actor_id: self.actors.main_actor_id(),
+            messenger: &mut self.messenger,
+            physics: &self.physics,
+            time: &self.time,
+            graphics: self.graphics.as_mut(),
+            audio: self.audio.as_mut(),
+        };
+
+        for (_, actor) in self.actors.iter_mut()
+        {
+            callback(actor, &mut world, shared);
+        }
+    }
+
+    fn deliver_messages(&mut self, shared: &mut EngineSharedSystems)
+    {
+        self.messenger.process_messages(&mut self.actors, &self.physics, &self.time, &mut self.input, &mut self.graphics, &mut self.audio, shared);
     }
 
     fn update_graphics(&mut self, shared: &EngineSharedSystems, dt: f32) {
@@ -360,3 +373,6 @@ use crate::engine::shared_systems::render::WorldTextureId;
 
 #[cfg(test)]
 pub(in crate::engine) mod construction_tests;
+
+#[cfg(test)]
+pub(crate) mod phase_tests;

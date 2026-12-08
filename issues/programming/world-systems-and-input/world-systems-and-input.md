@@ -25,7 +25,7 @@
 | [Stage 1. Construct isolated worlds](world-construction/) | Accepted on 2026-12-03. The stage log follows one canonical map through construction and records verification of optional graphics and Direct audio. |
 | [Stage 2. WorldInput](world-step-input/) | Accepted on 2026-12-04 with its action-binding and embedded-input subtasks. The verification log follows all three caller scenarios. |
 | [Separate headless executable](headless-engine-binary/) | Design pending. Give each host its own startup and scheduling, with a common engine tick and root transition contract. Verify both launch paths at parent review. |
-| [Actor tick phases](actor-tick-priority/) | Separate review finding for early networking and late simulation. Its FIFO boundaries require a design decision. |
+| [Actor tick phases](actor-tick-priority/) | Accepted on 2026-12-08. The session controller runs before ordinary ticks. Late callbacks run after physics message delivery. |
 | [Spatial world output](spatial-world-audio/) | Deferred implementation of the reserved audio mode. The parent records its disposition at review. |
 
 [accepted] The author closed the [Fyrox UI integration review](../fyrox-ui/) and both implementation stages. The parent remains open for the headless executable and the remaining child-task dispositions listed above. The [headless caller contract](../headless-caller-contract/) supplies the cross-system acceptance cases. The [short-press task](../input-button-state/), [4D screen geometry](../in-world-4d-screens/) and [authoritative server](../network-authoritative-server-and-transport/) have their own deliverables.

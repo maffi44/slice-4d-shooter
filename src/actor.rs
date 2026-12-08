@@ -101,7 +101,21 @@ pub trait Actor {
     
     fn get_transform(&self) -> &Transform;
 
+    /// Runs after world input is ready. Its queued messages reach actors before ordinary ticks.
+    fn pre_tick(
+        &mut self,
+        _world: &mut WorldContext,
+        _shared: &mut EngineSharedSystems,
+    ) {}
+
     fn tick(
+        &mut self,
+        _world: &mut WorldContext,
+        _shared: &mut EngineSharedSystems,
+    ) {}
+
+    /// Runs after physics messages have been delivered and before graphics update.
+    fn post_physics_tick(
         &mut self,
         _world: &mut WorldContext,
         _shared: &mut EngineSharedSystems,
@@ -147,6 +161,13 @@ pub trait Actor {
         _shared: &mut EngineSharedSystems,
     ) {}
 
+    /// Called once on individual or bulk removal from a live world. World teardown uses Drop.
+    fn on_removed_from_world(
+        &mut self,
+        _world: &mut WorldContext,
+        _shared: &mut EngineSharedSystems,
+    ) {}
+
     /// Called once on every actor during world activation (formerly `on_level_loaded`).
     fn on_world_started(
         &mut self,
@@ -159,7 +180,7 @@ pub trait Actor {
 /// Generates `enum ActorWrapper`, its `Display` and the static-dispatch `impl Actor for ActorWrapper`.
 /// To add an actor type, add one line to the `actor_wrapper!` invocation below.
 /// `markers` are variants without an actor value (not dispatchable).
-/// Attributes before a line (e.g. `#[allow(dead_code)]`) go to that `ActorWrapper` variant.
+/// Variant attributes apply to the variant and its dispatch arms (including test-only actors).
 macro_rules! actor_wrapper {
     (
         actors { $( $(#[$variant_meta:meta])* $variant:ident ( $actor_type:ty ) ),* $(,)? }
@@ -175,7 +196,7 @@ macro_rules! actor_wrapper {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 let actor_type = match self
                 {
-                    $( ActorWrapper::$variant(_) => stringify!($variant), )*
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(_) => stringify!($variant), )*
                     $( ActorWrapper::$marker => stringify!($marker), )*
                 };
 
@@ -186,7 +207,7 @@ macro_rules! actor_wrapper {
         impl Actor for ActorWrapper {
             fn bind_actions(&mut self, profile: &crate::engine::world::input::ActionProfile) -> Result<(), String> {
                 match self {
-                    $( ActorWrapper::$variant(actor) => actor.bind_actions(profile)
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.bind_actions(profile)
                         .map_err(|e| format!("{}: {e}", stringify!($variant))), )*
                     $( ActorWrapper::$marker => unreachable!(stringify!($marker)), )*
                 }
@@ -196,7 +217,7 @@ macro_rules! actor_wrapper {
             fn get_actor_as_controlled(&self) -> Option<&dyn ControlledActor>
             {
                 match self {
-                    $( ActorWrapper::$variant(actor) => actor.get_actor_as_controlled(), )*
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.get_actor_as_controlled(), )*
                     $( ActorWrapper::$marker => unreachable!(concat!("try to get access to ", stringify!($marker))), )*
                 }
             }
@@ -204,7 +225,7 @@ macro_rules! actor_wrapper {
             fn get_actor_as_controlled_mut(&mut self) -> Option<&mut dyn ControlledActor>
             {
                 match self {
-                    $( ActorWrapper::$variant(actor) => actor.get_actor_as_controlled_mut(), )*
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.get_actor_as_controlled_mut(), )*
                     $( ActorWrapper::$marker => unreachable!(concat!("try to get access to ", stringify!($marker))), )*
                 }
             }
@@ -212,7 +233,7 @@ macro_rules! actor_wrapper {
             fn recieve_message(&mut self, message: &Message, world: &mut WorldContext, shared: &mut EngineSharedSystems)
             {
                 match self {
-                    $( ActorWrapper::$variant(actor) => actor.recieve_message(message, world, shared), )*
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.recieve_message(message, world, shared), )*
                     $( ActorWrapper::$marker => unreachable!(concat!("try to get access to ", stringify!($marker))), )*
                 }
             }
@@ -220,7 +241,7 @@ macro_rules! actor_wrapper {
             fn get_mut_transform(&mut self) -> &mut Transform
             {
                 match self {
-                    $( ActorWrapper::$variant(actor) => actor.get_mut_transform(), )*
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.get_mut_transform(), )*
                     $( ActorWrapper::$marker => unreachable!(concat!("try to get access to ", stringify!($marker))), )*
                 }
             }
@@ -228,7 +249,15 @@ macro_rules! actor_wrapper {
             fn get_transform(&self) -> &Transform
             {
                 match self {
-                    $( ActorWrapper::$variant(actor) => actor.get_transform(), )*
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.get_transform(), )*
+                    $( ActorWrapper::$marker => unreachable!(concat!("try to get access to ", stringify!($marker))), )*
+                }
+            }
+
+            fn pre_tick(&mut self, world: &mut WorldContext, shared: &mut EngineSharedSystems)
+            {
+                match self {
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.pre_tick(world, shared), )*
                     $( ActorWrapper::$marker => unreachable!(concat!("try to get access to ", stringify!($marker))), )*
                 }
             }
@@ -236,7 +265,15 @@ macro_rules! actor_wrapper {
             fn tick(&mut self, world: &mut WorldContext, shared: &mut EngineSharedSystems)
             {
                 match self {
-                    $( ActorWrapper::$variant(actor) => actor.tick(world, shared), )*
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.tick(world, shared), )*
+                    $( ActorWrapper::$marker => unreachable!(concat!("try to get access to ", stringify!($marker))), )*
+                }
+            }
+
+            fn post_physics_tick(&mut self, world: &mut WorldContext, shared: &mut EngineSharedSystems)
+            {
+                match self {
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.post_physics_tick(world, shared), )*
                     $( ActorWrapper::$marker => unreachable!(concat!("try to get access to ", stringify!($marker))), )*
                 }
             }
@@ -244,7 +281,7 @@ macro_rules! actor_wrapper {
             fn get_physical_element(&mut self) -> Option<PhysicalElement<'_>>
             {
                 match self {
-                    $( ActorWrapper::$variant(actor) => actor.get_physical_element(), )*
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.get_physical_element(), )*
                     $( ActorWrapper::$marker => unreachable!(concat!("try to get access to ", stringify!($marker))), )*
                 }
             }
@@ -252,7 +289,7 @@ macro_rules! actor_wrapper {
             fn get_visual_element(&self) -> Option<VisualElement<'_>>
             {
                 match self {
-                    $( ActorWrapper::$variant(actor) => actor.get_visual_element(), )*
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.get_visual_element(), )*
                     $( ActorWrapper::$marker => unreachable!(concat!("try to get access to ", stringify!($marker))), )*
                 }
             }
@@ -260,7 +297,7 @@ macro_rules! actor_wrapper {
             fn get_id(&self) -> Option<ActorID>
             {
                 match self {
-                    $( ActorWrapper::$variant(actor) => actor.get_id(), )*
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.get_id(), )*
                     $( ActorWrapper::$marker => unreachable!(concat!("try to get access to ", stringify!($marker))), )*
                 }
             }
@@ -268,7 +305,7 @@ macro_rules! actor_wrapper {
             fn set_id(&mut self, id: ActorID)
             {
                 match self {
-                    $( ActorWrapper::$variant(actor) => actor.set_id(id), )*
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.set_id(id), )*
                     $( ActorWrapper::$marker => unreachable!(concat!("try to get access to ", stringify!($marker))), )*
                 }
             }
@@ -276,7 +313,7 @@ macro_rules! actor_wrapper {
             fn change_id(&mut self, id: ActorID, messenger: &mut Messenger)
             {
                 match self {
-                    $( ActorWrapper::$variant(actor) => actor.change_id(id, messenger), )*
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.change_id(id, messenger), )*
                     $( ActorWrapper::$marker => unreachable!(concat!("try to get access to ", stringify!($marker))), )*
                 }
             }
@@ -284,7 +321,15 @@ macro_rules! actor_wrapper {
             fn on_added_to_world(&mut self, world: &mut WorldContext, shared: &mut EngineSharedSystems)
             {
                 match self {
-                    $( ActorWrapper::$variant(actor) => actor.on_added_to_world(world, shared), )*
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.on_added_to_world(world, shared), )*
+                    $( ActorWrapper::$marker => unreachable!(concat!("try to get access to ", stringify!($marker))), )*
+                }
+            }
+
+            fn on_removed_from_world(&mut self, world: &mut WorldContext, shared: &mut EngineSharedSystems)
+            {
+                match self {
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.on_removed_from_world(world, shared), )*
                     $( ActorWrapper::$marker => unreachable!(concat!("try to get access to ", stringify!($marker))), )*
                 }
             }
@@ -292,7 +337,7 @@ macro_rules! actor_wrapper {
             fn on_world_started(&mut self, world: &mut WorldContext, shared: &mut EngineSharedSystems)
             {
                 match self {
-                    $( ActorWrapper::$variant(actor) => actor.on_world_started(world, shared), )*
+                    $( $(#[$variant_meta])* ActorWrapper::$variant(actor) => actor.on_world_started(world, shared), )*
                     $( ActorWrapper::$marker => unreachable!(concat!("try to get access to ", stringify!($marker))), )*
                 }
             }
@@ -305,6 +350,8 @@ actor_wrapper! {
     actors {
         MainPlayer(MainPlayer),
         FixedCamera(fixed_camera::FixedCamera),
+        #[cfg(test)]
+        PhaseProbe(crate::engine::world::phase_tests::PhaseProbe),
         #[allow(dead_code)] // game content that is not wired into the current maps/modes; kept for later
         PlayerFor2d3dExample(PlayerFor2d3dExample),
         WonderingActor(WanderingActor),

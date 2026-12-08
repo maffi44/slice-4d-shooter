@@ -26,7 +26,7 @@ Starting with the engine refactoring that follows that commit (November 2026), t
 **Core engine features include:**
 *   **4D Rendering:** Utilizes a Signed Distance Field (SDF) algorithm to render four-dimensional geometry.
 *   **4D Physics:** Features a custom-built physics engine, also SDF-based, to handle movement and collisions in 4D space.
-*   **Actor-based Architecture:** Uses actors with per-world message queues and simulation state.
+*   **Actor-based Architecture:** Each world delivers queued messages between actor tick phases. The multiplayer session processes incoming packets before players run their gameplay ticks.
 *   **Destructible Environment:** Supports environment destruction using the SDF-based physics and rendering systems.
 *   **Multiplayer Networking:** Implements a temporary client-based networking model for multiplayer gameplay and game state synchronization.
 *   **Cross-Platform Support:** The game runs on Windows, Linux, and macOS.

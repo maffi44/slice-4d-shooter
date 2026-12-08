@@ -1695,6 +1695,13 @@ fn process_message(
 
 
 #[cfg(test)]
+impl super::SessionController {
+    pub(crate) fn use_test_connection(&mut self, connection: ConnectionHandle) {
+        self.net.state = Some(SessionState::ConnectedToGameServer { connection, players_id: Vec::new() });
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::actor::hud::ActorHud;

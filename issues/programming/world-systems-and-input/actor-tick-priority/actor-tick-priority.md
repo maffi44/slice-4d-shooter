@@ -1,22 +1,23 @@
 # Define actor tick phases within a world
 
-- **Status:** Open — design pending
+- **Status:** Closed
 - **Priority:** High
-- **Complexity:** Moderate
 - **Created:** 2026-12-02
+- **Closed:** 2026-12-08
+- **Resolution:** Done
 - **Parent:** [Parent task](../)
 - **Stable address:** `issues/programming/world-systems-and-input/actor-tick-priority/`
 - **Context:** [Network session and local server examples](actor-tick-priority-context.md)
 
 ## Task
 
-Give actors a way to run work before ordinary gameplay ticks or after physics. Today the world runs a single actor tick pass in `HashMap` iteration order. A session controller that queues a network update during that pass cannot deliver it to a player before the player's tick in the same pass.
+The CTF session controller receives packets from the shared transport before ordinary gameplay ticks. A late callback lets an actor use physics results and send messages before the world updates its graphics.
 
-## Preferred proposal
+## Accepted implementation, 2026-12-08
 
-[proposed] Add optional callbacks to the `Actor` trait. The world would call an early hook (for example, `pre_tick` or `early_tick`) on participating actors, drain its FIFO, run ordinary `tick` callbacks, drain the FIFO again, run physics, drain its messages and then call a late hook such as `post_physics_tick`. Existing actors could keep their ordinary `tick`. The context retains the earlier priority-level proposal and the reasons for preferring phases.
+[accepted] Actors can implement `pre_tick`, `tick` and `post_physics_tick` independently. The whole session controller tick runs in `pre_tick`.
 
-[open] Choose names for the new hooks and agree on the placement of the late hook, when messages it sends are delivered, and which remaining callbacks an actor receives if a queued command adds or removes it between phases.
+The world prepares input, runs the early callbacks, ordinary callbacks, physics and late callbacks, in that order. Between phases and after the last phase it drains the existing FIFO. A newly added actor can run in each remaining phase. An actor removed by command receives `on_removed_from_world` once and skips all subsequent phases. This also covers bulk effect removal. A change of actor ID preserves its membership. The [context](actor-tick-priority-context.md) records the teardown boundary, traversal cost and verification.
 
 ## Completion criteria
 

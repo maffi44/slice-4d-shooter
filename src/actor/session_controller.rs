@@ -339,7 +339,7 @@ impl Actor for SessionController
         self.id = Some(id);
     }
 
-    fn tick(
+    fn pre_tick(
         &mut self,
         world: &mut WorldContext,
         shared: &mut EngineSharedSystems,

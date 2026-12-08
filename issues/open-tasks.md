@@ -6,10 +6,10 @@ Sorted by priority, then status group (awaiting review → decision pending → 
 
 | Task | Priority | Complexity | Status | Created | Review |
 |---|---|---|---|---|---|
-| [Define actor tick phases within a world](programming/world-systems-and-input/actor-tick-priority/) | High | Moderate | Open — design pending | 2026-12-02 | — |
 | [Let the world owner select presentation systems and supply input](programming/world-systems-and-input/) | High | Very complex | Open — design pending | 2026-12-02 | — |
 | [Run the headless engine in its own binary](programming/world-systems-and-input/headless-engine-binary/) | High | Complex | Open — design pending | 2026-12-03 | — |
 | [Design the player actor architecture](programming/player-actor-architecture/) | High | Very complex | Open — design pending | 2026-12-04 | — |
+| [Replace the main actor with world cameras](programming/world-cameras/) | High | Complex | Open — design pending | 2026-12-08 | — |
 | [In-world 4D screens](programming/in-world-4d-screens/) | High | Very complex | Backlog — design pending | 2026-11-12 | — |
 | [Global allocator: keep, replace or remove?](programming/global-allocator/) | Normal | Moderate | Open — decision or implementation pending | 2026-11-13 | 12 |
 | [Engine tick scheduling](programming/engine-tick-rate/) | Normal | Moderate | Open — decision or implementation pending | 2026-11-13 | — |
@@ -49,7 +49,6 @@ Estimates cover the work and verification described in each task. Within each gr
 
 ### Moderate
 
-- [Define actor tick phases within a world](programming/world-systems-and-input/actor-tick-priority/)
 - [Global allocator: keep, replace or remove?](programming/global-allocator/)
 - [Engine tick scheduling](programming/engine-tick-rate/)
 - [Define delivery of pending requests when replacing the root world](programming/root-replacement-mailbox/)
@@ -66,6 +65,7 @@ Estimates cover the work and verification described in each task. Within each gr
 ### Complex
 
 - [Run the headless engine in its own binary](programming/world-systems-and-input/headless-engine-binary/)
+- [Replace the main actor with world cameras](programming/world-cameras/)
 - [Do not silently ignore panics in background threads and tasks](programming/unobserved-panics/)
 - [Research surface presentation, frame pacing and graphics menu settings](programming/vsync-research/)
 - [Confine headless mode to engine startup](programming/headless-caller-contract/)

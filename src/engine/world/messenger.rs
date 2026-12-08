@@ -341,6 +341,16 @@ impl Messenger
         shared: &mut EngineSharedSystems,
     )
     {
+        let mut world = WorldContext {
+            input,
+            main_actor_id: actors.main_actor_id(),
+            messenger: self,
+            graphics: graphics.as_mut(),
+            audio: audio.as_mut(),
+            physics,
+            time,
+        };
+
         match command.command_type
         {
             CommandType::SetCursorEnabled(enabled) => input.set_cursor_enabled(enabled),
@@ -356,8 +366,6 @@ impl Messenger
 
             CommandType::SpawnControlledActor(actor_id) =>
             {
-                let main_actor_id = actors.main_actor_id();
-
                 match actors.get_mut(&actor_id)
                 {
                     Some(actor) =>
@@ -366,16 +374,6 @@ impl Messenger
                         {
                             Some(controlled_actor) =>
                             {
-                                let mut world = WorldContext {
-                                    input,
-                                    main_actor_id,
-                                    messenger: self,
-                                    graphics: graphics.as_mut(),
-                                    audio: audio.as_mut(),
-                                    physics,
-                                    time,
-                                };
-
                                 controlled_actor.spawn(&mut world, shared);
                             }
                             None =>
@@ -393,7 +391,10 @@ impl Messenger
 
             CommandType::RemoveActor(id) =>
             {
-                actors.remove(id);
+                if let Some(mut actor) = actors.remove(id)
+                {
+                    actor.on_removed_from_world(&mut world, shared);
+                }
             }
 
             CommandType::ChangeMyId(new_id) =>
@@ -404,7 +405,7 @@ impl Messenger
             CommandType::RemoveAllHolesAndEffects =>
             {
                 actors.retain(|_, actor| {
-                    !matches!(
+                    let remove = matches!(
                         actor,
                         ActorWrapper::Hole(_) |
                         ActorWrapper::HoleGunMiss(_) |
@@ -412,7 +413,11 @@ impl Messenger
                         ActorWrapper::PlayersDeathExplosion(_) |
                         ActorWrapper::HoleGunShot(_) |
                         ActorWrapper::ShootingImpact(_)
-                    )
+                    );
+                    if remove {
+                        actor.on_removed_from_world(&mut world, shared);
+                    }
+                    !remove
                 });
             }
         }

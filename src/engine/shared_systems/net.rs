@@ -210,6 +210,20 @@ impl NetSystem
         handle
     }
 
+    /// A final packet polled before a peer closed, ready for delivery without a socket.
+    #[cfg(test)]
+    pub(crate) fn connection_with_packet(&mut self, packet: Packet) -> ConnectionHandle
+    {
+        let handle = ConnectionHandle(Arc::new(()));
+        self.connections.insert(handle.key(), Connection {
+            owner: Arc::downgrade(&handle.0),
+            state: ConnectionState::Disconnected(DisconnectReason::ClosedByRemote),
+            received: vec![packet],
+            transport: Transport::WebSocket { events: mpsc::unbounded_channel().1, outgoing: None },
+        });
+        handle
+    }
+
     pub fn state(&self, handle: &ConnectionHandle) -> ConnectionState
     {
         match self.connections.get(&handle.key())

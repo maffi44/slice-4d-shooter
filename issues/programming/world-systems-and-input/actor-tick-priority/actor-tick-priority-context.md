@@ -24,3 +24,22 @@ The proposed order within one world step is:
 4. Run a late actor callback. The author suggested `post_tick` or, for work that needs the physics result, `post_physics_tick`. A future `LocalServer` owner could use a late phase to simulate its child world after client actors have submitted input.
 
 [open] The author clarified that all new hook names are provisional. Suggestions include `pre_tick` or `early_tick` for the early phase and `post_tick` or `post_physics_tick` for the late phase. The final names should reflect where each callback runs. The exact late-phase boundary and delivery point for messages emitted there still need agreement. When choosing the traversal, account for the cost of extra passes in worlds where few actors use the optional hooks.
+
+## 2026-12-08 — Implementing the actor callbacks for review
+
+[accepted] The author chose `pre_tick` and `post_physics_tick`, requested moving the whole `SessionController::tick` to the early phase, and requested a removal callback alongside `on_added_to_world`. Both removal commands currently discard actors directly. Changing an ID moves the same actor between map entries and preserves its membership.
+
+[proposed] Drain the existing FIFO after each actor phase and after physics. Each traversal sees the live membership at its start, so a spawn joins the next phase and removal skips all remaining phases. Call `on_removed_from_world` for removal from a running world, including bulk effect cleanup. Whole-world teardown still uses Rust ownership, since a dropped world has no subsequent step or message recipients. Use the existing actor map for each phase. This accepts two additional traversals in the general case and avoids maintaining secondary lists on spawn, removal and ID displacement. Order within a phase stays unspecified.
+
+The regression exercises one headless CTF step through the production session and player. The transport fixture contains a serialized hit received before peer closure. `SessionController::pre_tick` drains it, `NetSession` queues `GetDamageAndForce`, and the early FIFO drain applies damage. The test observes the attacker's projection and the hit effect already faded by `MainPlayer::tick`. A probe spawned during that drain receives its first ordinary tick, a real physics contact and its late callback in sequence. Its late message arrives before `simulate` returns. On the next step two queued removals produce one removal callback and the probe skips the remaining phases.
+
+Verification on Linux x86_64, uncommitted changes on `dev` at `2f973b4`:
+
+- The workspace binaries check and release workspace build passed without compiler warnings. The new regression passed in all three clients. The Vulkan offscreen world, HUD and dynamic-image regression passed separately.
+- The full workspace test run passed 53 tests per client and all three protocol tests. The sandbox denied local socket binding in the nine client network tests per binary and 24 Matchbox tests.
+- The release CTF headless client reached `engine: ready` and ran until the eight-second smoke-test timeout. The windowed launch encountered `XOpenDisplayFailed`. Both launches used disposable settings and a loopback matchmaking URL.
+- Windows GNU checking was blocked by uncached dependencies, including `clipboard-win`. Cargo's download attempt could not resolve static.crates.io. Relative links in the changed documents and `git diff --check` passed.
+
+## 2026-12-08 — Author review closed
+
+[accepted] The author reviewed the implementation and confirmed closure. The review traced the test-only packet fixture through the session controller’s existing private networking module. Inspection of the Linux x86_64 release binary showed direct calls to `ActorWrapper::pre_tick` and `ActorWrapper::tick` inside `World::simulate`. The generic phase helper was inlined. Actor traversal remains the cost to measure if profiling warrants it.

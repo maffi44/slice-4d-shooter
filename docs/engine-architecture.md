@@ -93,6 +93,17 @@ Engine tick (`Engine::tick`), target 60 Hz (`GlobalTimeSystem::new(60)`). Note: 
 
 The winit runner owns the physical window, cursor grab, visibility and resize. The engine feeds the root and handles its FIFO requests after simulation. CTF actors own gameplay, settings shortcuts, tutorial links and connection requests.
 
+### Actor tick phases
+
+After setting world time and consuming the owner’s input, `World::simulate` runs four phases in order. It drains the same message and command FIFO to completion after **each** phase.
+
+1. `pre_tick`. CTF’s `SessionController` drains packets already polled by the host. For example, a relayed hit goes through `NetSession` and applies damage before the player updates the hit effect in its ordinary tick.
+2. `tick`. Actors apply gameplay for the step.
+3. Physics updates colliders and sends contact messages.
+4. `post_physics_tick`. Actors can use the physics results and delivered contacts. The final FIFO drain completes before UI and render data are updated.
+
+Each callback is optional. Actors within one phase run in unspecified order. A spawn during a drain calls `on_added_to_world` and joins the next phase. For example, a player spawned by an early network packet gets an ordinary tick and physics in the same step. Individual and bulk removal commands call `on_removed_from_world` once per removed actor. Messages emitted by that hook join the tail of the FIFO. Remaining callbacks apply only to actors still in the world. Changing an ID preserves the actor’s membership. Dropping the whole world releases its actors and resources through Rust destructors. [Actor phase decisions](../issues/programming/world-systems-and-input/actor-tick-priority/)
+
 ### World input
 
 A map selects a JSON action resource with `"input_profile": "input/ctf"`. The loader resolves the key to `input/ctf.input`, checks binding types and prepares typed IDs for each actor before publishing the descriptor. Dynamically spawned actors bind before insertion or callbacks. A failed binding identifies the map, profile, actor and action. An omitted profile gives an empty schema. A screen can declare `"main_actor": {"fixed_camera": {}}` and `"actors": []`. It can also supply a camera transform. [Bundled profile](../src/assets/input/ctf.input)
@@ -158,7 +169,7 @@ The capture-the-flag status identifies the carrier by its session peer ID. The f
 
 ### Actors (`src/actor.rs`, `src/actor/`)
 - `trait Actor` callbacks get `(&mut self, world: &mut WorldContext, shared: &mut EngineSharedSystems)`:
-  - `tick`, `recieve_message` (the misspelling is intentional and used everywhere), `on_added_to_world`, `on_world_started`
+  - `pre_tick`, `tick`, `post_physics_tick`, `recieve_message` (the misspelling is intentional and used everywhere), `on_added_to_world`, `on_world_started`, `on_removed_from_world`
   - `recieve_message` gets `&Message`: Messenger keeps ownership of the popped message during delivery, so a broadcast is borrowed by every recipient instead of cloned per actor. A handler that stores or forwards payload data copies/clones only that data; it must not keep the reference beyond the callback.
   - `WorldContext` = `input`, `messenger`, `physics`, `time` (`world.time.delta()`), `main_actor_id`
   - Every callback also receives `graphics: Option<&mut WorldGraphics>` and `audio: Option<&mut WorldAudio>`. A device can borrow its owner’s HUD or audio while updating gameplay independently.

@@ -6,6 +6,7 @@ Newest closure first. A task is listed here only after the author confirms its c
 
 | Task | Opened | Closed | Resolution |
 |---|---|---|---|
+| [Define actor tick phases within a world](programming/world-systems-and-input/actor-tick-priority/) | 2026-12-02 | 2026-12-08 | Done |
 | [Supply ordered input to each world simulation step](programming/world-systems-and-input/world-step-input/) | 2026-12-02 | 2026-12-04 | Done |
 | [Select gameplay action bindings per world](programming/world-systems-and-input/world-step-input/world-action-bindings/) | 2026-12-02 | 2026-12-04 | Done |
 | [Route pointer and keyboard input to an embedded world](programming/world-systems-and-input/world-step-input/embedded-world-input/) | 2026-12-02 | 2026-12-04 | Done |
